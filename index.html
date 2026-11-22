@@ -153,6 +153,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
       <label>Sourate<select id="r-surah"></select></label>
       <label>De l'ayah<input type="number" id="r-from" min="1" value="1"></label>
       <label>À l'ayah<input type="number" id="r-to" min="1" value="7"></label>
+      <label>Reconnaissance<select id="r-engine"><option value="google">Google (Chrome) · instantanée</option><option value="quran">Modèle Coran (Tarteel) · sans Google</option></select></label>
       <label>Tolérance<select id="r-tol"><option value="0">Stricte</option><option value="1" selected>Normale</option><option value="2">Souple</option></select></label>
       <label class="chk"><input type="checkbox" id="r-hide" checked> Cacher le texte</label>
       <label class="chk"><input type="checkbox" id="r-tj" checked> Couleurs du tajwid</label>
@@ -175,6 +176,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
     <div class="legend" id="r-legend"></div>
     <div class="live" id="r-live" aria-live="polite"></div>
     <p class="muted" id="r-support"></p>
+    <p class="muted" id="asr-status" hidden></p>
   </div>
   <div class="card" id="r-result" hidden>
     <h2>Bilan de la récitation</h2>
@@ -315,18 +317,20 @@ let history=store.get("history",[]);          // [{t,type,score}]
 let tjWeak=store.get("tjweak",{});            // {règle: nombre}
 
 /* ---------------- Texte du Coran (api.alquran.cloud, riwaya Hafs) ---------------- */
-const BASMALA_RE=/^بِسْمِ\s+[ٱا]للَّهِ\s+[ٱا]لرَّحْمَ[ـٰ]*نِ\s+[ٱا]لرَّحِيمِ\s*/;
+const BASMALA_N=["بسم","الله","الرحمن","الرحيم"];
+/* retire la basmala en tête d'ayah 1 (comparaison sans harakat : l'ordre shadda/fatha varie selon les sources) */
+function stripBasmala(t){const w=t.split(/\s+/);let k=0,i=0;while(i<w.length&&k<4){if(!norm(w[i])){i++;continue}if(norm(w[i])!==BASMALA_N[k])return t;k++;i++}return k===4?w.slice(i).join(" ").trim()||t:t}
 const memText={};
 async function getSurah(s){
   if(memText[s])return memText[s];
-  const cached=store.get("txt"+s,null);
+  const cached=store.get("txt2_"+s,null);
   if(cached&&cached.length===COUNTS[s-1]){memText[s]=cached;return cached}
   const r=await fetch(`https://api.alquran.cloud/v1/surah/${s}/quran-simple`);
   if(!r.ok)throw new Error("HTTP "+r.status);
   const j=await r.json();
   const ayahs=j.data.ayahs.map(a=>a.text.trim());
-  if(s!==1&&s!==9&&ayahs[0])ayahs[0]=ayahs[0].replace(BASMALA_RE,"").trim()||ayahs[0];
-  memText[s]=ayahs;store.set("txt"+s,ayahs);return ayahs;
+  if(s!==1&&s!==9&&ayahs[0])ayahs[0]=stripBasmala(ayahs[0]);
+  memText[s]=ayahs;store.set("txt2_"+s,ayahs);return ayahs;
 }
 
 /* ---------------- Normalisation arabe et comparaison ---------------- */
@@ -345,7 +349,7 @@ function same(heard,exp,tol){
   if(!heard||!exp)return false;
   if(heard===exp)return true;
   // le moteur colle ou retire parfois le "و" / "ف" initial
-  if(("و"+heard)===exp||("ف"+heard)===exp)return tol>=1;
+  if(("و"+heard)===exp||("ف"+heard)===exp||heard===("و"+exp)||heard===("ف"+exp)||heard===exp+"ا"||exp===heard+"ا")return tol>=1;
   const L=Math.max(heard.length,exp.length);
   const allowed=tol===0?(L>=7?1:0):tol===1?(L<=3?0:L<=7?1:2):(L<=2?0:L<=4?1:L<=8?2:3);
   return lev(heard,exp)<=allowed;
@@ -388,12 +392,97 @@ function makeRecognizer(onWords,onInterim,onStateChange){
   };
 }
 
+/* ---------------- Modèle Coran (Whisper Tarteel, exécuté dans le navigateur) ---------------- */
+const QURAN_MODEL="omartariq612/tarteel-ai-whisper-tiny-ar-quran-onnx";
+const TJS_URL="https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5/dist/transformers.min.js";
+const WORKER_SRC=`
+import {pipeline,env} from "${TJS_URL}";
+env.allowLocalModels=false;
+let asr=null;
+self.onmessage=async e=>{const m=e.data;
+  if(m.type==="load"){
+    try{asr=await pipeline("automatic-speech-recognition","${QURAN_MODEL}",{dtype:"fp32",device:"wasm",progress_callback:p=>self.postMessage({type:"progress",p})});self.postMessage({type:"ready"})}
+    catch(err){self.postMessage({type:"error",msg:String(err&&err.message||err)})}
+  }
+  if(m.type==="run"){
+    try{const r=await asr(m.audio,{language:"arabic",task:"transcribe"});self.postMessage({type:"text",id:m.id,text:r.text||""})}
+    catch(err){self.postMessage({type:"text",id:m.id,text:"",err:String(err)})}
+  }
+};`;
+const QASR={worker:null,state:"idle",files:{},waiters:[],cbs:{},seq:0};
+function asrStatus(t){const el=$("asr-status");el.hidden=!t;el.textContent=t||""}
+function loadQuranModel(){
+  if(QASR.state==="ready")return Promise.resolve();
+  return new Promise((res,rej)=>{
+    QASR.waiters.push({res,rej});
+    if(QASR.state==="loading")return;
+    QASR.state="loading";asrStatus("Modèle Coran : préparation…");
+    try{QASR.worker=new Worker(URL.createObjectURL(new Blob([WORKER_SRC],{type:"text/javascript"})),{type:"module"})}
+    catch(e){QASR.state="idle";QASR.waiters.splice(0).forEach(w=>w.rej(e));asrStatus("Ce navigateur ne peut pas lancer le modèle Coran.");return}
+    QASR.worker.onmessage=e=>{const m=e.data;
+      if(m.type==="progress"&&m.p&&m.p.file&&m.p.total){QASR.files[m.p.file]={l:m.p.loaded||0,t:m.p.total};
+        let l=0,t=0;for(const f of Object.values(QASR.files)){l+=f.l;t+=f.t}
+        asrStatus(`Modèle Coran : téléchargement ${Math.round(100*l/t)} % (${(l/1048576).toFixed(0)} / ${(t/1048576).toFixed(0)} Mo). Une seule fois, il reste ensuite sur l'appareil.`)}
+      if(m.type==="ready"){QASR.state="ready";asrStatus("Modèle Coran prêt : la correction arrive après chaque pause de ta récitation.");QASR.waiters.splice(0).forEach(w=>w.res())}
+      if(m.type==="error"){QASR.state="idle";asrStatus("Le modèle Coran n'a pas pu se charger ("+m.msg+"). Vérifie ta connexion, ou repasse sur Google.");QASR.waiters.splice(0).forEach(w=>w.rej(new Error(m.msg)))}
+      if(m.type==="text"&&QASR.cbs[m.id]){QASR.cbs[m.id](m.text);delete QASR.cbs[m.id]}
+    };
+    QASR.worker.onerror=e=>{QASR.state="idle";asrStatus("Le modèle Coran n'a pas pu démarrer.");QASR.waiters.splice(0).forEach(w=>w.rej(e))};
+    QASR.worker.postMessage({type:"load"});
+  });
+}
+function transcribe(audio){return new Promise(res=>{const id=++QASR.seq;QASR.cbs[id]=res;QASR.worker.postMessage({type:"run",id,audio},[audio.buffer])})}
+/* Même interface que makeRecognizer : capte le micro, découpe aux pauses, transcrit chaque morceau. */
+function makeQuranRecognizer(onWords,onInterim,onStateChange){
+  let active=false,ctx=null,stream=null,node=null,src=null,seg=[],segLen=0,silence=0,speech=0,floor=0.004,queue=Promise.resolve(),pending=0;
+  const SR16=16000,FRAME=480;
+  function flush(){
+    if(segLen<SR16*0.6||speech<6){seg=[];segLen=0;speech=0;return}
+    const a=new Float32Array(segLen);let o=0;for(const c of seg){a.set(c,o);o+=c.length}
+    seg=[];segLen=0;speech=0;pending++;onInterim("… analyse");
+    queue=queue.then(()=>transcribe(a)).then(t=>{pending--;onInterim(pending?"… analyse":"");const w=t.trim().split(/\s+/).filter(Boolean);if(w.length)onWords(w);if(!active&&!pending)onStateChange(false)});
+  }
+  function onAudio(buf){
+    // rééchantillonnage vers 16 kHz si besoin
+    let d=buf;if(ctx.sampleRate!==SR16){const r=ctx.sampleRate/SR16,n=Math.floor(buf.length/r);d=new Float32Array(n);for(let i=0;i<n;i++)d[i]=buf[Math.floor(i*r)]}
+    for(let i=0;i+FRAME<=d.length;i+=FRAME){
+      const f=d.subarray(i,i+FRAME);let e=0;for(let k=0;k<f.length;k++)e+=f[k]*f[k];const rms=Math.sqrt(e/f.length);
+      const loud=rms>Math.max(0.012,floor*3);
+      if(!loud)floor=floor*0.995+rms*0.005;
+      if(loud){speech++;silence=0}else silence++;
+      if(speech||segLen){seg.push(new Float32Array(f));segLen+=f.length}
+      // fin de phrase : 0,7 s de silence, ou 25 s au maximum
+      if((speech&&silence>=22)||segLen>=SR16*25)flush();
+      else if(!speech&&segLen>SR16*0.5){seg=[];segLen=0}
+    }
+  }
+  return{
+    start(){
+      active=true;onStateChange(true);
+      loadQuranModel().then(()=>navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})).then(st=>{
+        if(!active){st.getTracks().forEach(t=>t.stop());return}
+        stream=st;try{ctx=new(window.AudioContext||window.webkitAudioContext)({sampleRate:SR16})}catch(e){ctx=new(window.AudioContext||window.webkitAudioContext)()}
+        src=ctx.createMediaStreamSource(st);node=ctx.createScriptProcessor(4096,1,1);
+        node.onaudioprocess=e=>{if(active)onAudio(e.inputBuffer.getChannelData(0))};
+        src.connect(node);node.connect(ctx.destination);onInterim("");
+      }).catch(e=>{active=false;onStateChange(false,e&&e.name==="NotAllowedError"?"Micro refusé : autorise le micro pour cette page.":"Le modèle Coran n'est pas disponible : "+(e&&e.message||e))});
+    },
+    stop(){if(!active)return;active=false;flush();try{node&&node.disconnect();src&&src.disconnect();ctx&&ctx.close()}catch(e){}if(stream)stream.getTracks().forEach(t=>t.stop());if(!pending)onStateChange(false)},
+    get active(){return active}
+  };
+}
+const ENGINE_OK={google:!!SR,quran:!!(window.WebAssembly&&window.Worker&&navigator.mediaDevices)};
+function curEngine(){const e=$("r-engine").value;return ENGINE_OK[e]?e:(ENGINE_OK.quran?"quran":"google")}
+function makeEngine(onWords,onInterim,onState){return curEngine()==="quran"?makeQuranRecognizer(onWords,onInterim,onState):makeRecognizer(onWords,onInterim,onState)}
+const canSpeak=()=>ENGINE_OK.google||ENGINE_OK.quran;
+
 /* petit bip d'erreur */
 let actx=null;
 function beep(){try{actx=actx||new(window.AudioContext||window.webkitAudioContext)();const o=actx.createOscillator(),g=actx.createGain();o.type="sine";o.frequency.value=330;g.gain.value=.12;o.connect(g);g.connect(actx.destination);o.start();g.gain.exponentialRampToValueAtTime(.0001,actx.currentTime+.35);o.stop(actx.currentTime+.36)}catch(e){}if(navigator.vibrate)navigator.vibrate(120)}
 
 /* ---------------- Moteur d'alignement ---------------- */
 /* words: [{disp,n,s,a,state}] state: hid|ok|err|fix|miss */
+const LEAD_WORDS=new Set(["اعوذ","بالله","من","الشيطان","الرجيم","بسم","الله","الرحمن","الرحيم"]);
 function Aligner(words,tol,hooks){
   let ptr=0;const errors=[];let pendingWrong=null;
   const recent=[];
@@ -410,6 +499,8 @@ function Aligner(words,tol,hooks){
       if(ptr+1<words.length&&same(h,words[ptr].n+words[ptr+1].n,tol)){mark(ptr,pendingWrong===ptr?"fix":"ok");mark(ptr+1,"ok");pendingWrong=null;ptr+=2;continue}
       // 3. mot attendu découpé en deux par la reconnaissance
       if(next&&same(h+next,words[ptr].n,tol)){mark(ptr,pendingWrong===ptr?"fix":"ok");pendingWrong=null;ptr++;k++;continue}
+      // isti'adha / basmala dites avant de commencer : ignorées
+      if(ptr===0&&pendingWrong===null&&LEAD_WORDS.has(h))continue;
       // 4. répétition d'un mot déjà dit (on reprend la phrase) : on ignore
       let rep=false;for(let b=1;b<=4&&ptr-b>=0;b++)if(same(h,words[ptr-b].n,tol)){rep=true;break}
       // 5. mot(s) sauté(s)
@@ -629,8 +720,17 @@ $("r-from").value=store.get("r-f",1);$("r-to").value=store.get("r-t",COUNTS[$("r
 $("r-load").onclick=loadRecite;$("r-reset").onclick=loadRecite;
 $("r-hide").onchange=()=>renderAllWords();
 $("r-tol").onchange=loadRecite;
-$("r-support").textContent=SR?"Astuce : récite clairement, à un rythme régulier. La correction se fait mot par mot ; tu peux te reprendre après une erreur.":"⚠ La reconnaissance vocale n'est pas disponible dans ce navigateur. Utilise Google Chrome (ordinateur ou Android) ou Microsoft Edge.";
-if(!SR)$("r-mic").disabled=true;
+function updateSupport(){
+  const e=curEngine();if($("r-engine").value!==e)$("r-engine").value=e;
+  $("r-support").textContent=!canSpeak()?"⚠ La reconnaissance vocale n'est pas disponible dans ce navigateur.":
+    e==="google"?"Google : correction instantanée, mot par mot. Récite clairement, à un rythme régulier ; tu peux te reprendre après une erreur.":
+    "Modèle Coran : entraîné sur la récitation, il ne passe pas par Google. La correction arrive après chaque courte pause (fin d'ayah ou respiration). Premier usage : téléchargement d'environ 150 Mo.";
+  $("r-mic").disabled=!canSpeak();
+}
+$("r-engine").value=store.get("engine",SR?"google":"quran");
+$("r-engine").onchange=()=>{store.set("engine",$("r-engine").value);updateSupport();if(curEngine()==="quran")loadQuranModel().catch(()=>{})};
+for(const o of $("r-engine").options)if(!ENGINE_OK[o.value]){o.disabled=true;o.textContent+=" (indisponible ici)"}
+updateSupport();if(curEngine()==="quran")loadQuranModel().catch(()=>{});
 
 async function loadRecite(){
   stopRecite();
@@ -642,7 +742,7 @@ async function loadRecite(){
   R.tj={};R.ayT={};R.recs=[];
   let ay;try{ay=await getSurah(s)}catch(e){$("r-text").innerHTML='<span class="alert" style="font-family:var(--f-ui);font-size:14px">Impossible de charger le texte (connexion internet requise la première fois).</span>';return}
   R.words=[];R.ayahEnds=[];
-  for(let a=f;a<=t;a++){
+  for(let a=f;a<=Math.min(t,ay.length);a++){
     const toks=tokenize(ay[a-1]),an=TJ.analyse(ay[a-1],s,a);R.tj[a]=an;const okU=an.toks.length===toks.length;
     toks.forEach((w,k)=>R.words.push({...w,s,a,state:"hid",u:okU?an.words[k]:null}));R.ayahEnds.push({idx:R.words.length-1,a});
   }
@@ -675,10 +775,10 @@ function renderWord(i){const el=$("rw"+i);if(!el)return;const w=R.words[i],st=w.
 function renderCursor(){document.querySelectorAll(".w.cur").forEach(e=>e.classList.remove("cur"));const p=R.aligner?R.aligner.ptr:0;const el=$("rw"+p);if(el){el.classList.add("cur");const box=el.getBoundingClientRect();if(box.bottom>innerHeight-40||box.top<0)el.scrollIntoView({block:"center",behavior:"smooth"})}}
 
 $("r-mic").onclick=()=>{
-  if(R.rec&&R.rec.active){stopRecite();return}
+  if(R.rec&&R.rec.active){R.rec.stop();stopRecording();$("r-mic").textContent="🎙 Commencer la récitation";return}
   if(!R.aligner)return;
   if(R.aligner.ptr>=R.words.length)loadRecite();
-  R.rec=makeRecognizer(ws=>R.aligner.feed(ws),t=>{$("r-live").textContent=t},(on,msg)=>{
+  R.rec=makeEngine(ws=>R.aligner.feed(ws),t=>{$("r-live").textContent=t},(on,msg)=>{
     $("r-mic").textContent=on?"⏹ Arrêter":"🎙 Commencer la récitation";
     if(msg){$("r-alert").hidden=false;$("r-alert").textContent=msg}
   });
@@ -772,7 +872,7 @@ function renderTestScope(){
   const n=masteredAyahs().length;
   $("t-scope").innerHTML=n?`Les questions portent sur tes <b>${n} ayahs maîtrisées</b> <br><span dir="rtl" style="font-family:var(--f-ar);font-size:18px">${mastered.map(m=>NAMES[m.s-1]).filter((v,i,a)=>a.indexOf(v)===i).slice(0,8).join(" · ")}${mastered.length>8?" …":""}</span>`:'Ajoute d\'abord des passages dans « Mon hifz » (ou marque une récitation réussie comme maîtrisée).';
   $("t-start").disabled=!n;
-  $("t-oral").disabled=!SR;if(!SR)$("t-oral").checked=false;
+  $("t-oral").disabled=!canSpeak();if(!canSpeak())$("t-oral").checked=false;
 }
 async function buildQuestions(){
   const pool=masteredAyahs();const n=+$("t-n").value;
@@ -838,8 +938,11 @@ function answer(ok,q){
 }
 $("t-oralmic").onclick=()=>{
   const q=T.qs[T.i];
-  if(T.rec&&T.rec.active){T.rec.stop();T.rec=null;endOral(false);return}
-  T.rec=makeRecognizer(ws=>q.al.feed(ws),t=>{$("t-live").textContent=t},on=>{$("t-oralmic").textContent=on?"⏹ J'ai fini":"🎙 Réciter"});
+  if(T.rec&&T.rec.active){T.waitEnd=true;$("t-oralmic").textContent="… vérification";T.rec.stop();return}
+  T.waitEnd=false;
+  T.rec=makeEngine(ws=>q.al.feed(ws),t=>{$("t-live").textContent=t},on=>{
+    $("t-oralmic").textContent=on?"⏹ J'ai fini":"🎙 Réciter";
+    if(!on&&T.waitEnd){T.waitEnd=false;T.rec=null;endOral(false)}});
   T.rec.start();
 };
 $("t-oralgive").onclick=()=>endOral(true);
