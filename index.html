@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Hifz — Révision du Coran</title>
+<meta name="theme-color" content="#0f5e4a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hifz">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri+Quran&family=Inter:wght@400;500;600;700&family=Reem+Kufi:wght@500;700&display=swap">
 <style>
@@ -107,7 +114,23 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
 .chip.bad{background:var(--err-soft);border-color:var(--err);color:var(--err)}
 .chip i{width:9px;height:9px;border-radius:3px;display:inline-block}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-@media (max-width:520px){.mushaf{font-size:25px}.q{font-size:22px}nav button{padding:7px 9px;font-size:13px}}
+@media (max-width:520px){.mushaf{font-size:25px}.q{font-size:22px}}
+/* téléphone : barre d'onglets en bas de l'écran, comme une application */
+@media (max-width:640px){
+  body{padding-bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+  nav{position:fixed;left:0;right:0;bottom:0;z-index:20;border-radius:0;border-width:1px 0 0;flex-wrap:nowrap;gap:0;
+    padding:6px max(8px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px))}
+  nav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;font-size:12px}
+  nav button::before{font-size:19px;line-height:1}
+  nav button[data-v="recite"]::before{content:"🎙"}
+  nav button[data-v="test"]::before{content:"✎"}
+  nav button[data-v="listen"]::before{content:"♫"}
+  nav button[data-v="hifz"]::before{content:"۞"}
+  header{padding-top:12px}
+  .row>label{flex:1 1 40%}
+  select{max-width:100%}
+  button.btn{padding:10px 14px}
+}
 </style>
 </head>
 <body>
@@ -148,7 +171,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
       <div class="status"><span class="pill" id="r-prog">0 / 0 mots</span><span class="pill err" id="r-errc">0 erreur</span></div>
     </div>
     <div class="alert" id="r-alert" hidden></div>
-    <div class="mushaf" id="r-text"><span class="muted" style="font-family:var(--f-ui);font-size:15px">Chargement…</span></div>
+    <div class="mushaf" id="r-text"><span class="muted" dir="ltr" style="font-family:var(--f-ui);font-size:15px">Chargement…</span></div>
     <div class="legend" id="r-legend"></div>
     <div class="live" id="r-live" aria-live="polite"></div>
     <p class="muted" id="r-support"></p>
@@ -231,7 +254,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
       </div>
       <span class="pill" id="l-info">—</span>
     </div>
-    <div class="nowtxt" id="l-now"><span class="muted" style="font-family:var(--f-ui);font-size:15px">Choisis un passage puis lance la boucle.</span></div>
+    <div class="nowtxt" id="l-now"><span class="muted" dir="ltr" style="font-family:var(--f-ui);font-size:15px">Choisis un passage puis lance la boucle.</span></div>
     <audio id="l-audio" preload="auto" controls style="width:100%"></audio>
   </div>
   <div class="card">
@@ -853,16 +876,18 @@ $("l-tpl").value=store.get("tpl","");
 $("l-tplsave").onclick=()=>{store.set("tpl",$("l-tpl").value.trim());updateSrcInfo()};
 $("l-rate").onchange=()=>{audio.playbackRate=+$("l-rate").value};
 
+const RIWAYA_FR=t=>/حفص/.test(t)?"Hafs":/السوسي/.test(t)?"Soussi":/خلف/.test(t)?"Khalaf":/ورش/.test(t)?"Warsh":/قالون/.test(t)?"Qaloun":/الدوري/.test(t)?"Douri":t;
 async function findSufi(){
   const found=[];
   // 1. lectures disposant d'un minutage par ayah
   try{const r=await fetch("https://mp3quran.net/api/v3/ayat_timing/reads");const j=await r.json();
-    (Array.isArray(j)?j:j.reads||[]).forEach(x=>{const nm=(x.name||"")+" "+(x.folder_url||"");if(/صوفي|soufi|sufi/i.test(nm))found.push({label:(x.rewaya||x.name||"Soufi")+" · minutage par ayah",server:x.folder_url,readId:x.id,list:null})});}catch(e){}
+    (Array.isArray(j)?j:j.reads||[]).forEach(x=>{const nm=(x.name||"")+" "+(x.folder_url||"");if(/صوفي|soufi|sufi/i.test(nm))found.push({label:RIWAYA_FR(x.rewaya||x.name||"Soufi")+" (ayah par ayah)",server:x.folder_url,readId:x.id,list:null})});}catch(e){}
   // 2. tous les moshafs du récitateur
   try{const r=await fetch("https://mp3quran.net/api/v3/reciters?language=ar");const j=await r.json();
     (j.reciters||[]).filter(x=>/صوفي/.test(x.name)).forEach(rc=>(rc.moshaf||[]).forEach(m=>{
       if(found.some(f=>f.server&&m.server&&f.server.replace(/\/$/,"")===m.server.replace(/\/$/,"")))return;
-      found.push({label:m.name+" · sourate entière",server:m.server,readId:null,list:(m.surah_list||"").split(",").map(Number)})}));}catch(e){}
+      found.push({label:RIWAYA_FR(m.name)+" (sourate entière)",server:m.server,readId:null,list:(m.surah_list||"").split(",").map(Number)})}));}catch(e){}
+  found.sort((x,y)=>(/Hafs/.test(y.label)?1:0)-(/Hafs/.test(x.label)?1:0)||(y.readId?1:0)-(x.readId?1:0));
   L.moshafs=found;
   const sel=$("l-moshaf");
   sel.innerHTML=found.length?found.map((m,i)=>`<option value="${i}">${esc(m.label)}</option>`).join(""):'<option value="-1">Serveur introuvable</option>';
@@ -931,6 +956,8 @@ $("l-stop").onclick=()=>{L.token++;audio.pause();$("l-info").textContent="Arrêt
 /* ---------------- Démarrage ---------------- */
 const h=(location.hash||"").slice(1);if(["test","listen","hifz"].includes(h))document.querySelector(`#tabs [data-v="${h}"]`).click();
 renderLegend();loadRecite();renderHifz();findSufi();
+/* application installable (PWA) : uniquement quand la page est servie en http(s) */
+if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
 </body>
 </html>
