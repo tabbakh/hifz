@@ -168,10 +168,12 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
         <button class="btn ghost" id="r-hint" title="Révéler le mot suivant">Indice</button>
         <button class="btn ghost" id="r-skip" title="Passer le mot (compte comme erreur)">Passer</button>
         <button class="btn ghost" id="r-reset">Recommencer</button>
+        <button class="btn ghost" id="r-mictest">Tester le micro</button>
       </div>
       <div class="status"><span class="pill" id="r-prog">0 / 0 mots</span><span class="pill err" id="r-errc">0 erreur</span></div>
     </div>
     <div class="alert" id="r-alert" hidden></div>
+    <div id="r-meter" hidden style="margin-bottom:10px"><div class="muted" id="r-metertxt" style="margin-bottom:4px">Niveau du micro</div><div class="bar"><i id="r-level" style="transition:width .08s"></i></div></div>
     <div class="mushaf" id="r-text"><span class="muted" dir="ltr" style="font-family:var(--f-ui);font-size:15px">Chargement…</span></div>
     <div class="legend" id="r-legend"></div>
     <div class="live" id="r-live" aria-live="polite"></div>
@@ -363,9 +365,15 @@ function tokenize(text){
 
 /* ---------------- Reconnaissance vocale ---------------- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-function makeRecognizer(onWords,onInterim,onStateChange){
+const IS_IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+const IS_ANDROID=/Android/i.test(navigator.userAgent);
+const MIC_HELP=IS_IOS?"Micro refusé. Sur iPhone : Réglages → Safari → Micro → Autoriser, puis recharge la page.":
+  IS_ANDROID?"Micro refusé. Dans Chrome : touche le cadenas (ou ⓘ) à gauche de l'adresse → Autorisations → Micro → Autoriser. Pour l'application installée : Paramètres du téléphone → Applications → Chrome → Autorisations → Micro.":
+  "Micro refusé : clique sur le cadenas à gauche de l'adresse et autorise le micro, puis recharge la page.";
+function makeRecognizer(onWords,onInterim,onStateChange,onCaptureBusy){
   if(!SR)return null;
-  let rec=null,active=false,processed={};
+  let rec=null,active=false,processed={},restarts=[],gotResult=false,stopMsg=null;
+  const fail=msg=>{active=false;stopMsg=msg;try{rec.abort()}catch(e){}};
   function build(){
     rec=new SR();rec.lang="ar-SA";rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=1;
     processed={};
@@ -380,13 +388,28 @@ function makeRecognizer(onWords,onInterim,onStateChange){
         if(upto>done){onWords(words.slice(done,upto));processed[i]=upto}
         if(!res.isFinal)interim+=txt+" ";
       }
-      onInterim(interim);
+      onInterim(interim);gotResult=true;
     };
-    rec.onerror=e=>{if(e.error==="not-allowed"||e.error==="service-not-allowed"){active=false;onStateChange(false,"Micro refusé : autorise le micro pour cette page.")}};
-    rec.onend=()=>{if(active){try{build();rec.start()}catch(e){}}else onStateChange(false)};
+    rec.onerror=e=>{
+      const er=e.error;
+      if(er==="no-speech"||er==="aborted")return;
+      if(er==="not-allowed")fail(MIC_HELP);
+      else if(er==="service-not-allowed")fail(IS_IOS?"La reconnaissance vocale est bloquée sur cet iPhone (il faut activer Siri et la Dictée dans Réglages). Sinon, choisis « Modèle Coran » dans Reconnaissance.":"La reconnaissance Google est bloquée dans ce navigateur. Choisis « Modèle Coran » dans Reconnaissance.");
+      else if(er==="audio-capture"){if(onCaptureBusy&&onCaptureBusy())return;fail("Aucun micro disponible : il est peut-être utilisé par une autre application (appel, dictaphone…). Ferme-la et réessaie.")}
+      else if(er==="network")fail("La reconnaissance Google a besoin d'internet. Vérifie ta connexion, ou choisis « Modèle Coran » une fois téléchargé.");
+      else if(er==="language-not-supported")fail("L'arabe n'est pas proposé par la reconnaissance de ce navigateur. Choisis « Modèle Coran » dans Reconnaissance.");
+      else fail("La reconnaissance vocale s'est arrêtée ("+er+"). Réessaie, ou choisis « Modèle Coran ».");
+    };
+    rec.onend=()=>{
+      if(!active){onStateChange(false,stopMsg);stopMsg=null;return}
+      const now=Date.now();restarts=restarts.filter(t=>now-t<10000);restarts.push(now);
+      if(restarts.length>6&&!gotResult){active=false;onStateChange(false,"Le micro ne renvoie aucun son. Vérifie qu'il n'est pas coupé et utilise « Tester le micro ».");return}
+      if(restarts.length>6)restarts=[];gotResult=false;
+      try{build();rec.start()}catch(e){}
+    };
   }
   return{
-    start(){active=true;build();try{rec.start();onStateChange(true)}catch(e){onStateChange(false,e.message)}},
+    start(){active=true;restarts=[];build();try{rec.start();onStateChange(true)}catch(e){active=false;onStateChange(false,"Impossible de démarrer le micro : "+e.message)}},
     stop(){active=false;try{rec.stop()}catch(e){}},
     get active(){return active}
   };
@@ -459,22 +482,47 @@ function makeQuranRecognizer(onWords,onInterim,onStateChange){
   return{
     start(){
       active=true;onStateChange(true);
+      // créé tout de suite, pendant le clic : sinon le navigateur le laisse en pause et aucun son n'arrive
+      try{ctx=new(window.AudioContext||window.webkitAudioContext)();ctx.resume&&ctx.resume()}catch(e){}
+      if(QASR.state!=="ready")onInterim("Chargement du modèle Coran…");
       loadQuranModel().then(()=>navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})).then(st=>{
         if(!active){st.getTracks().forEach(t=>t.stop());return}
-        stream=st;try{ctx=new(window.AudioContext||window.webkitAudioContext)({sampleRate:SR16})}catch(e){ctx=new(window.AudioContext||window.webkitAudioContext)()}
+        stream=st;if(ctx.state==="suspended"&&ctx.resume)ctx.resume();
         src=ctx.createMediaStreamSource(st);node=ctx.createScriptProcessor(4096,1,1);
-        node.onaudioprocess=e=>{if(active)onAudio(e.inputBuffer.getChannelData(0))};
-        src.connect(node);node.connect(ctx.destination);onInterim("");
-      }).catch(e=>{active=false;onStateChange(false,e&&e.name==="NotAllowedError"?"Micro refusé : autorise le micro pour cette page.":"Le modèle Coran n'est pas disponible : "+(e&&e.message||e))});
+        node.onaudioprocess=e=>{if(!active)return;const d=e.inputBuffer.getChannelData(0);onAudio(d);
+          let m=0;for(let i=0;i<d.length;i+=16)m=Math.max(m,Math.abs(d[i]));showLevel(m)};
+        src.connect(node);node.connect(ctx.destination);onInterim("🎙 J'écoute…");
+      }).catch(e=>{active=false;try{ctx&&ctx.close()}catch(_){}onStateChange(false,e&&e.name==="NotAllowedError"?MIC_HELP:e&&e.name==="NotFoundError"?"Aucun micro trouvé sur cet appareil.":e&&e.name==="NotReadableError"?"Le micro est utilisé par une autre application. Ferme-la et réessaie.":"Le modèle Coran n'est pas disponible : "+(e&&e.message||e))});
     },
-    stop(){if(!active)return;active=false;flush();try{node&&node.disconnect();src&&src.disconnect();ctx&&ctx.close()}catch(e){}if(stream)stream.getTracks().forEach(t=>t.stop());if(!pending)onStateChange(false)},
+    stop(){if(!active)return;active=false;showLevel(-1);flush();try{node&&node.disconnect();src&&src.disconnect();ctx&&ctx.close()}catch(e){}if(stream)stream.getTracks().forEach(t=>t.stop());if(!pending)onStateChange(false)},
     get active(){return active}
   };
 }
 const ENGINE_OK={google:!!SR,quran:!!(window.WebAssembly&&window.Worker&&navigator.mediaDevices)};
 function curEngine(){const e=$("r-engine").value;return ENGINE_OK[e]?e:(ENGINE_OK.quran?"quran":"google")}
-function makeEngine(onWords,onInterim,onState){return curEngine()==="quran"?makeQuranRecognizer(onWords,onInterim,onState):makeRecognizer(onWords,onInterim,onState)}
+function makeEngine(onWords,onInterim,onState,onBusy){return curEngine()==="quran"?makeQuranRecognizer(onWords,onInterim,onState):makeRecognizer(onWords,onInterim,onState,onBusy)}
 const canSpeak=()=>ENGINE_OK.google||ENGINE_OK.quran;
+
+/* niveau du micro (barre sous les boutons) */
+let lvlPeak=0;
+function showLevel(v){const m=$("r-meter");if(v<0){m.hidden=true;return}m.hidden=false;lvlPeak=Math.max(v,lvlPeak*0.85);$("r-level").style.width=Math.min(100,Math.round(lvlPeak*300))+"%"}
+$("r-mictest").onclick=()=>{
+  const btn=$("r-mictest");if(btn.dataset.on){btn.dataset.stop="1";return}
+  let ctx;try{ctx=new(window.AudioContext||window.webkitAudioContext)();ctx.resume&&ctx.resume()}catch(e){}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$("r-alert").hidden=false;$("r-alert").textContent="Ce navigateur ne donne pas accès au micro. Ouvre la page dans Chrome (Android) ou Safari (iPhone), à l'adresse en https://.";return}
+  btn.dataset.on="1";btn.textContent="Arrêter le test";$("r-metertxt").textContent="Parle : la barre doit bouger…";showLevel(0);
+  navigator.mediaDevices.getUserMedia({audio:true}).then(st=>{
+    const src=ctx.createMediaStreamSource(st),an=ctx.createAnalyser();an.fftSize=1024;src.connect(an);const d=new Float32Array(an.fftSize);
+    let max=0;const t0=Date.now();
+    (function tick(){an.getFloatTimeDomainData(d);let m=0;for(const x of d)m=Math.max(m,Math.abs(x));max=Math.max(max,m);showLevel(m);
+      if(Date.now()-t0<6000&&!btn.dataset.stop){requestAnimationFrame(tick);return}
+      st.getTracks().forEach(t=>t.stop());try{ctx.close()}catch(e){}delete btn.dataset.on;delete btn.dataset.stop;btn.textContent="Tester le micro";
+      $("r-metertxt").textContent=max>0.05?"✓ Le micro fonctionne : il capte bien ta voix.":max>0.005?"Le micro capte un son très faible : rapproche-toi du téléphone.":"✗ Aucun son reçu : vérifie que le micro n'est pas coupé ou utilisé par une autre application.";
+      setTimeout(()=>{if(!btn.dataset.on)$("r-meter").hidden=true},6000);
+    })();
+  }).catch(e=>{delete btn.dataset.on;btn.textContent="Tester le micro";$("r-meter").hidden=true;$("r-alert").hidden=false;
+    $("r-alert").textContent=e&&e.name==="NotAllowedError"?MIC_HELP:e&&e.name==="NotFoundError"?"Aucun micro trouvé sur cet appareil.":"Le micro est indisponible ("+(e&&e.name||e)+"). Il est peut-être utilisé par une autre application."});
+};
 
 /* petit bip d'erreur */
 let actx=null;
@@ -778,11 +826,19 @@ $("r-mic").onclick=()=>{
   if(R.rec&&R.rec.active){R.rec.stop();stopRecording();$("r-mic").textContent="🎙 Commencer la récitation";return}
   if(!R.aligner)return;
   if(R.aligner.ptr>=R.words.length)loadRecite();
+  $("r-alert").hidden=true;
+  const google=curEngine()==="google";
   R.rec=makeEngine(ws=>R.aligner.feed(ws),t=>{$("r-live").textContent=t},(on,msg)=>{
     $("r-mic").textContent=on?"⏹ Arrêter":"🎙 Commencer la récitation";
+    if(!on)stopRecording();
     if(msg){$("r-alert").hidden=false;$("r-alert").textContent=msg}
-  });
-  R.rec.start();startRecording();
+  },()=>{ // micro occupé par l'enregistrement : on coupe l'enregistrement et on relance
+    if(!REC.mr)return false;stopRecording();$("r-recon").checked=false;
+    $("r-alert").hidden=false;$("r-alert").textContent="Sur ce téléphone, le micro ne peut pas enregistrer et reconnaître en même temps : l'enregistrement de ta voix a été désactivé.";
+    return true});
+  R.rec.start();
+  // sur téléphone, Google et l'enregistrement ne peuvent pas utiliser le micro en même temps
+  if(!(google&&(IS_ANDROID||IS_IOS)))startRecording();
 };
 $("r-hint").onclick=()=>R.aligner&&R.aligner.hint();
 $("r-skip").onclick=()=>R.aligner&&R.aligner.hint();
