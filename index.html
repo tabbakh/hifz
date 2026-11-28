@@ -66,6 +66,9 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .w.ok{color:var(--ok)}
 .w.err{color:var(--err);background:var(--err-soft)}
 .w.fix{color:var(--warn);background:var(--warn-soft)}
+.w.pre{opacity:.4}
+.found{border-radius:10px;padding:10px 12px;background:var(--accent-soft);color:var(--accent);font-weight:600;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.found .alt{font:500 13px var(--f-ui);border:1px solid var(--accent);background:transparent;color:var(--accent);border-radius:99px;padding:3px 10px;cursor:pointer}
 .w.miss{color:var(--err);background:var(--err-soft);text-decoration:underline wavy}
 .num{font-family:var(--f-ar);color:var(--brass);font-size:24px;padding:0 4px}
 .status{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -158,6 +161,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
       <label class="chk"><input type="checkbox" id="r-hide" checked> Cacher le texte</label>
       <label class="chk"><input type="checkbox" id="r-tj" checked> Couleurs du tajwid</label>
       <label class="chk"><input type="checkbox" id="r-recon"> Enregistrer ma voix</label>
+      <label class="chk"><input type="checkbox" id="r-auto" checked> Trouver le passage que je récite</label>
       <button class="btn ghost" id="r-load">Charger</button>
     </div>
   </div>
@@ -172,6 +176,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
       </div>
       <div class="status"><span class="pill" id="r-prog">0 / 0 mots</span><span class="pill err" id="r-errc">0 erreur</span></div>
     </div>
+    <div class="found" id="r-found" hidden></div>
     <div class="alert" id="r-alert" hidden></div>
     <div id="r-meter" hidden style="margin-bottom:10px"><div class="muted" id="r-metertxt" style="margin-bottom:4px">Niveau du micro</div><div class="bar"><i id="r-level" style="transition:width .08s"></i></div></div>
     <div class="mushaf" id="r-text"><span class="muted" dir="ltr" style="font-family:var(--f-ui);font-size:15px">Chargement…</span></div>
@@ -584,6 +589,7 @@ function Aligner(words,tol,hooks){
     if(ptr>=words.length)hooks.done();
   }
   return{feed,get ptr(){return ptr},errors,
+    startAt(i){for(let k=0;k<i&&k<words.length;k++){words[k].state="pre";hooks.render(k)}ptr=Math.min(i,words.length);hooks.progress(ptr)},
     hint(){if(ptr<words.length){if(pendingWrong!==ptr)addErr(ptr,"indice");mark(ptr,"fix");pendingWrong=null;ptr++;hooks.progress(ptr);if(ptr>=words.length)hooks.done()}},
   };
 }
@@ -798,13 +804,14 @@ $("r-engine").onchange=()=>{store.set("engine",$("r-engine").value);updateSuppor
 for(const o of $("r-engine").options)if(!ENGINE_OK[o.value]){o.disabled=true;o.textContent+=" (indisponible ici)"}
 updateSupport();if(curEngine()==="quran")loadQuranModel().catch(()=>{});
 
-async function loadRecite(){
-  stopRecite();
+async function loadRecite(opts){
+  const keepMic=!!(opts&&opts.keepMic);
+  if(!keepMic){stopRecite();R.searching=false;$("r-found").hidden=true}
   const s=+$("r-surah").value;const[f,t]=clampRange(s,$("r-from").value,$("r-to").value);
   $("r-from").value=f;$("r-to").value=t;store.set("r-s",s);store.set("r-f",f);store.set("r-t",t);
   Object.assign(R,{s,from:f,to:t});
   $("r-text").innerHTML='<span class="muted" style="font-family:var(--f-ui);font-size:15px">Chargement du texte…</span>';
-  $("r-result").hidden=true;$("r-tjcard").hidden=true;$("r-alert").hidden=true;$("r-live").textContent="";
+  $("r-result").hidden=true;$("r-tjcard").hidden=true;$("r-alert").hidden=true;if(!keepMic)$("r-live").textContent="";
   R.tj={};R.ayT={};R.recs=[];
   let ay;try{ay=await getSurah(s)}catch(e){$("r-text").innerHTML='<span class="alert" style="font-family:var(--f-ui);font-size:14px">Impossible de charger le texte (connexion internet requise la première fois).</span>';return}
   R.words=[];R.ayahEnds=[];
@@ -846,7 +853,9 @@ $("r-mic").onclick=()=>{
   if(R.aligner.ptr>=R.words.length)loadRecite();
   $("r-alert").hidden=true;
   const google=curEngine()==="google";
-  R.rec=makeEngine(ws=>R.aligner.feed(ws),t=>{$("r-live").textContent=t},(on,msg)=>{
+  R.searching=$("r-auto").checked&&R.aligner.ptr===0;R.heard=[];
+  if(R.searching){$("r-found").hidden=true;loadQIDX().catch(()=>{})}
+  R.rec=makeEngine(onRecited,t=>{$("r-live").textContent=R.searching&&!t?"Je cherche le passage que tu récites…":t},(on,msg)=>{
     $("r-mic").textContent=on?"⏹ Arrêter":"🎙 Commencer la récitation";
     if(!on)stopRecording();
     if(msg){$("r-alert").hidden=false;$("r-alert").textContent=msg}
@@ -858,13 +867,127 @@ $("r-mic").onclick=()=>{
   // sur téléphone, Google et l'enregistrement ne peuvent pas utiliser le micro en même temps
   if(!(google&&(IS_ANDROID||IS_IOS)))startRecording();
 };
+/* ---------------- Recherche du passage récité dans tout le Coran ---------------- */
+const QIDX={ready:false,loading:null,w:[],s:null,a:null,i:null};
+function buildQIDX(ayahTexts){ // ayahTexts[s-1][a-1] = texte normalisé (mots séparés par des espaces)
+  const W=[],S=[],A=[],I=[],pos=new Map();
+  ayahTexts.forEach((sur,si)=>sur.forEach((t,ai)=>t.split(" ").filter(Boolean).forEach((w,wi)=>{
+    let l=pos.get(w);if(!l){l=[];pos.set(w,l)}l.push(W.length);W.push(w);S.push(si+1);A.push(ai+1);I.push(wi)})));
+  Object.assign(QIDX,{w:W,s:Uint16Array.from(S),a:Uint16Array.from(A),i:Uint16Array.from(I),pos,vocab:[...pos.keys()],ready:true});
+}
+/* positions des mots du Coran proches d'un mot entendu (on compare au vocabulaire, pas aux 77 000 mots) */
+function positionsLike(h,tol){const out=[],L=h.length;for(const v of QIDX.vocab)if(Math.abs(v.length-L)<=3&&same(h,v,tol))out.push(...QIDX.pos.get(v));return out}
+function loadQIDX(){
+  if(QIDX.ready)return Promise.resolve();
+  if(QIDX.loading)return QIDX.loading;
+  QIDX.loading=(async()=>{
+    let idx=store.get("qidx1",null);
+    if(!(Array.isArray(idx)&&idx.length===114)){
+      const r=await fetch("https://api.alquran.cloud/v1/quran/quran-simple");if(!r.ok)throw new Error("HTTP "+r.status);
+      const j=await r.json();
+      idx=j.data.surahs.map((su,si)=>su.ayahs.map((a,ai)=>{let t=a.text;if(ai===0&&si!==0&&si!==8)t=stripBasmala(t);return tokenize(t).map(x=>x.n).join(" ")}));
+      store.set("qidx1",idx);
+    }
+    buildQIDX(idx);
+  })();
+  QIDX.loading.catch(()=>{QIDX.loading=null});
+  return QIDX.loading;
+}
+/* aligne les mots entendus sur le texte à partir de la position p ; renvoie le nombre de mots retrouvés */
+function matchAt(words,p,heard,tol){
+  let q=p,score=0;
+  for(let k=0;k<heard.length&&q<words.length;k++){
+    const h=heard[k];
+    if(same(h,words[q],tol)){score++;q++;continue}
+    if(q+1<words.length&&same(h,words[q+1],tol)){score+=.5;q+=2;continue} // un mot sauté
+    if(k+1<heard.length&&same(heard[k+1],words[q],tol))continue;          // un mot en trop
+    q++;
+  }
+  return score;
+}
+const LEAD_PHRASES=[["اعوذ","بالله","من","الشيطان","الرجيم"],["بسم","الله","الرحمن","الرحيم"]];
+/* mots entendus normalisés ; l'isti'adha et la basmala dites au début sont retirées (phrase entière, pas mot par mot) */
+function cleanHeard(raw){
+  let out=[];raw.forEach((w,k)=>{const n=norm(w);if(n)out.push({n,k})});
+  let lead=false,again=true;
+  while(again){again=false;
+    for(const ph of LEAD_PHRASES){let m=0;while(m<ph.length&&m<out.length&&same(out[m].n,ph[m],1))m++;
+      // phrase complète, ou dont seul le dernier mot a été mal entendu
+      if(m>=3&&(m===ph.length||m===out.length)){out=out.slice(m);lead=true;again=true}
+      else if(m>=3&&m===ph.length-1&&out.length>m){out=out.slice(ph.length);lead=true;again=true}}}
+  out.lead=lead;return out;
+}
+function searchQuran(hn,tol){
+  const W=QIDX.w,res=[];
+  const cand=new Set(positionsLike(hn[0],tol));for(const q of positionsLike(hn[1],tol))if(q>0)cand.add(q-1);
+  for(const p of cand){
+    const sc=matchAt(W,p,hn,tol);
+    if(sc>=hn.length*0.6)res.push({p,sc});
+  }
+  res.sort((x,y)=>y.sc-x.sc||x.p-y.p);
+  // une seule entrée par ayah
+  const seen=new Set(),out=[];
+  for(const r of res){const k=QIDX.s[r.p]+":"+QIDX.a[r.p];if(seen.has(k))continue;seen.add(k);out.push({...r,s:QIDX.s[r.p],a:QIDX.a[r.p],wi:QIDX.i[r.p]});if(out.length>=6)break}
+  return out;
+}
+let searchBusy=false;
+async function trySearch(){
+  if(searchBusy||!R.searching)return;
+  const raw=R.heard,hl=cleanHeard(raw),hn=hl.map(x=>x.n),tol=+$("r-tol").value;
+  if(hn.length<3)return;
+  // 1. le passage choisi commence bien par ces mots : rien à changer
+  const cur=R.words.map(w=>w.n),rawN=raw.map(norm).filter(Boolean);
+  if(matchAt(cur,0,rawN,tol)>=rawN.length-1){R.searching=false;R.aligner.feed(raw);return}           // ex. Al-Fatiha avec sa basmala
+  if(matchAt(cur,0,hn,tol)>=hn.length-1){R.searching=false;R.aligner.feed(raw.slice(hl[0].k));return} // isti'adha / basmala retirées
+  searchBusy=true;const nAtStart=R.heard.length;
+  try{
+    if(!QIDX.ready){$("r-live").textContent="Je prépare la recherche dans tout le Coran…";await loadQIDX()}
+    if(!R.searching)return;
+    const hl2=cleanHeard(R.heard),hn2=hl2.map(x=>x.n);if(hn2.length<3)return;
+    const found=searchQuran(hn2,tol);
+    const best=found[0],second=found[1];
+    const sure=best&&best.sc>=Math.max(3,hn2.length*0.75)&&(!second||best.sc-second.sc>=1||hn2.length>=10);
+    if(sure){
+      // à égalité : on préfère la sourate choisie, puis ce qui est marqué comme maîtrisé
+      let pick=best;
+      if(second&&best.sc-second.sc<1){const pref=found.filter(f=>f.sc===best.sc);pick=pref.find(f=>f.s===R.s)||pref.find(f=>mastered.some(m=>m.s===f.s&&f.a>=m.from&&f.a<=m.to))||best}
+      if(pick.s===1&&pick.a===2&&pick.wi===0&&hl2.lead)pick={...pick,a:1};
+      await switchToFound(pick,found.filter(f=>f!==pick&&f.sc>=pick.sc-1).slice(0,3),R.heard.slice(hl2[0].k));
+    }else if(hn2.length>=14){
+      R.searching=false;$("r-found").hidden=false;$("r-found").textContent="Je n'ai pas reconnu le passage : je corrige sur la sourate choisie.";R.aligner.feed(R.heard);
+    }
+  }catch(e){
+    R.searching=false;$("r-found").hidden=false;$("r-found").textContent="La recherche dans tout le Coran a besoin d'internet la première fois : je corrige sur la sourate choisie.";R.aligner.feed(R.heard);
+  }finally{searchBusy=false;
+    // de nouveaux mots sont arrivés pendant la recherche : on relance une fois (plus tard, jamais en boucle)
+    if(R.searching&&R.heard.length>nAtStart)setTimeout(trySearch,0)}
+}
+async function switchToFound(f,alts,rawFrom){
+  R.searching=false;
+  $("r-surah").value=f.s;$("r-from").value=f.a;$("r-to").value=Math.min(COUNTS[f.s-1],f.a+19);
+  await loadRecite({keepMic:true});
+  R.aligner.startAt(f.wi);
+  const box=$("r-found");box.hidden=false;
+  box.innerHTML=`<span>Passage trouvé : ${esc(surName(f.s))}, ayah ${f.a} ✓</span>`+(alts.length?` <span class="muted" style="font-weight:500">Pas le bon ?</span>`+alts.map(x=>`<button class="alt" data-s="${x.s}" data-a="${x.a}" data-w="${x.wi}">${esc(NAMES[x.s-1])} ${x.a}</button>`).join(""):"");
+  R.aligner.feed(rawFrom);
+}
+function onRecited(ws){
+  if(R.searching){R.heard.push(...ws);trySearch();return}
+  R.aligner.feed(ws);
+}
+$("r-found").onclick=async e=>{const b=e.target.closest(".alt");if(!b)return;
+  const s=+b.dataset.s,a=+b.dataset.a,wi=+b.dataset.w;
+  $("r-surah").value=s;$("r-from").value=a;$("r-to").value=Math.min(COUNTS[s-1],a+19);
+  await loadRecite({keepMic:true});R.aligner.startAt(wi);
+  $("r-found").textContent=`Passage choisi : ${surName(s)}, ayah ${a} — continue ta récitation.`;
+};
 $("r-hint").onclick=()=>R.aligner&&R.aligner.hint();
 $("r-skip").onclick=()=>R.aligner&&R.aligner.hint();
-function stopRecite(){if(R.rec){R.rec.stop();R.rec=null}stopRecording();$("r-mic").textContent="🎙 Commencer la récitation"}
+function stopRecite(){R.searching=false;if(R.rec){R.rec.stop();R.rec=null}stopRecording();$("r-mic").textContent="🎙 Commencer la récitation"}
 
 function finishRecite(){
   stopRecite();$("r-live").textContent="";
-  const total=R.words.length,errs=R.aligner.errors,bad=countErrAyahWords();
+  const total=Math.max(1,R.words.filter(w=>w.state!=="pre").length),errs=R.aligner.errors,bad=countErrAyahWords();
   const score=Math.round(100*(total-bad)/total);
   const ayErr={};errs.forEach(e=>{const k=e.s+":"+e.a;ayErr[k]=(ayErr[k]||0)+1;weak[k]=(weak[k]||0)+1});
   store.set("weak",weak);
