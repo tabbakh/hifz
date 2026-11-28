@@ -32,6 +32,7 @@
   --tj-ghunna:#57d27a; --tj-ikhfa:#3fc7d6; --tj-silent:#77817c; --tj-qalqala:#7fa6ff; --tj-madd2:#ffb547; --tj-madd4:#ff7aa8; --tj-madd6:#ff6b6b; --tj-izhar:#b99bff;
   color-scheme:dark;}}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--f-ui);
   padding:env(safe-area-inset-top,0) max(16px,env(safe-area-inset-right,0px)) 40px max(16px,env(safe-area-inset-left,0px))}
@@ -60,6 +61,12 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .chk{flex-direction:row!important;align-items:center;gap:6px!important;font-size:14px!important;color:var(--ink)!important;font-weight:500!important}
 .muted{color:var(--muted);font-size:13px}
 .mushaf{direction:rtl;text-align:justify;font-family:var(--f-ar);font-size:30px;line-height:2.15;padding:14px 6px;background:var(--bg);border-radius:12px;border:1px solid var(--line);min-height:120px}
+#r-text{position:relative;max-height:min(52vh,560px);overflow-y:auto;overscroll-behavior:contain}
+@media (max-width:640px){#r-text{max-height:46vh}}
+.setup-sum{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.setup-sum b{font-family:var(--f-ar);font-size:20px;font-weight:400}
+#r-setup.folded .row{display:none}
+#r-setup:not(.folded) #r-edit{display:none}
 .w{padding:0 2px;border-radius:6px;transition:background .2s,color .2s}
 .w.hid{color:transparent;background:repeating-linear-gradient(90deg,var(--line) 0 100%);background-size:100% 3px;background-repeat:no-repeat;background-position:0 78%}
 .w.cur{outline:2px dashed var(--brass);outline-offset:2px}
@@ -133,6 +140,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
   .row>label{flex:1 1 40%}
   select{max-width:100%}
   button.btn{padding:10px 14px}
+  #v-recite .status button.btn.ghost{padding:8px 10px;font-size:13px}
 }
 </style>
 </head>
@@ -150,9 +158,9 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
 
 <!-- ============ RÉCITER ============ -->
 <section class="view on" id="v-recite">
-  <div class="card">
-    <h2>Choisir le passage</h2>
-    <div class="row">
+  <div class="card folded" id="r-setup">
+    <div class="setup-sum"><h2 style="margin:0">Passage : <span id="r-sumtxt">—</span></h2><button class="btn ghost" id="r-edit">Modifier</button></div>
+    <div class="row" style="margin-top:10px">
       <label>Sourate<select id="r-surah"></select></label>
       <label>De l'ayah<input type="number" id="r-from" min="1" value="1"></label>
       <label>À l'ayah<input type="number" id="r-to" min="1" value="7"></label>
@@ -170,7 +178,6 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
       <div class="status">
         <button class="btn" id="r-mic">🎙 Commencer la récitation</button>
         <button class="btn ghost" id="r-hint" title="Révéler le mot suivant">Indice</button>
-        <button class="btn ghost" id="r-skip" title="Passer le mot (compte comme erreur)">Passer</button>
         <button class="btn ghost" id="r-reset">Recommencer</button>
         <button class="btn ghost" id="r-mictest">Tester le micro</button>
       </div>
@@ -195,6 +202,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
   <div class="card" id="r-tjcard" hidden>
     <h2>Vérification du tajwid</h2>
     <p class="muted">Pour chaque ayah, les règles présentes sont listées. Écoute ta récitation puis celle du Cheikh Soufi, et touche une règle que tu n'as pas bien appliquée pour la noter « à revoir ».</p>
+    <p class="muted" id="r-tjinfo" style="font-weight:600"></p>
     <div id="r-tjlist" style="display:flex;flex-direction:column;gap:10px"></div>
   </div>
 </section>
@@ -789,7 +797,8 @@ fillSurahSelect($("r-surah"),store.get("r-s",1));
 const rUpd=bindRange($("r-surah"),$("r-from"),$("r-to"),true);
 $("r-surah").addEventListener("change",loadRecite);
 $("r-from").value=store.get("r-f",1);$("r-to").value=store.get("r-t",COUNTS[$("r-surah").value-1]);
-$("r-load").onclick=loadRecite;$("r-reset").onclick=loadRecite;
+$("r-load").onclick=()=>{$("r-setup").classList.add("folded");loadRecite()};$("r-reset").onclick=loadRecite;
+$("r-edit").onclick=()=>$("r-setup").classList.remove("folded");
 $("r-hide").onchange=()=>renderAllWords();
 $("r-tol").onchange=loadRecite;
 function updateSupport(){
@@ -810,6 +819,7 @@ async function loadRecite(opts){
   const s=+$("r-surah").value;const[f,t]=clampRange(s,$("r-from").value,$("r-to").value);
   $("r-from").value=f;$("r-to").value=t;store.set("r-s",s);store.set("r-f",f);store.set("r-t",t);
   Object.assign(R,{s,from:f,to:t});
+  $("r-sumtxt").innerHTML=`<b>${esc(NAMES[s-1])}</b> · ayah${f===t?" "+f:"s "+f+"–"+t}`;
   $("r-text").innerHTML='<span class="muted" style="font-family:var(--f-ui);font-size:15px">Chargement du texte…</span>';
   $("r-result").hidden=true;$("r-tjcard").hidden=true;$("r-alert").hidden=true;if(!keepMic)$("r-live").textContent="";
   R.tj={};R.ayT={};R.recs=[];
@@ -845,13 +855,21 @@ function renderAllWords(){
 function renderWord(i){const el=$("rw"+i);if(!el)return;const w=R.words[i],st=w.state;const hide=$("r-hide").checked;
   if($("r-tj").checked&&w.u&&st!=="err"&&st!=="miss")el.innerHTML=TJ.wordHTML(w.u)+esc(w.disp.slice(w.raw.length));else el.textContent=w.disp;
   el.className="w "+(st==="hid"?(hide?"hid":""):st);}
-function renderCursor(){document.querySelectorAll(".w.cur").forEach(e=>e.classList.remove("cur"));const p=R.aligner?R.aligner.ptr:0;const el=$("rw"+p);if(el){el.classList.add("cur");const box=el.getBoundingClientRect();if(box.bottom>innerHeight-40||box.top<0)el.scrollIntoView({block:"center",behavior:"smooth"})}}
+function renderCursor(){
+  document.querySelectorAll(".w.cur").forEach(e=>e.classList.remove("cur"));
+  const p=R.aligner?R.aligner.ptr:0,el=$("rw"+p),box=$("r-text");if(!el)return;el.classList.add("cur");
+  // on fait défiler la zone du texte (pas la page) pour garder le mot attendu au tiers supérieur
+  const top=el.offsetTop,h=box.clientHeight;
+  if(top<box.scrollTop+h*0.15||top>box.scrollTop+h*0.6){const t=Math.max(0,top-h*0.3);
+    box.scrollTo({top:t,behavior:Math.abs(t-box.scrollTop)>h||matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"})}
+}
 
 $("r-mic").onclick=()=>{
   if(R.rec&&R.rec.active){R.rec.stop();stopRecording();$("r-mic").textContent="🎙 Commencer la récitation";return}
   if(!R.aligner)return;
   if(R.aligner.ptr>=R.words.length)loadRecite();
   $("r-alert").hidden=true;
+  const g=$("r-mic").getBoundingClientRect();if(g.top<0||g.top>innerHeight*0.4)$("r-mic").scrollIntoView({block:"start",behavior:"smooth"});
   const google=curEngine()==="google";
   R.searching=$("r-auto").checked&&R.aligner.ptr===0;R.heard=[];
   if(R.searching){$("r-found").hidden=true;loadQIDX().catch(()=>{})}
@@ -982,7 +1000,6 @@ $("r-found").onclick=async e=>{const b=e.target.closest(".alt");if(!b)return;
   $("r-found").textContent=`Passage choisi : ${surName(s)}, ayah ${a} — continue ta récitation.`;
 };
 $("r-hint").onclick=()=>R.aligner&&R.aligner.hint();
-$("r-skip").onclick=()=>R.aligner&&R.aligner.hint();
 function stopRecite(){R.searching=false;if(R.rec){R.rec.stop();R.rec=null}stopRecording();$("r-mic").textContent="🎙 Commencer la récitation"}
 
 function finishRecite(){
@@ -999,9 +1016,14 @@ function finishRecite(){
   R.words.forEach((w,i)=>{if(w.state==="hid")w.state="ok";renderWord(i)});
   $("r-result").scrollIntoView({behavior:"smooth",block:"start"});
 }
-function buildTajwidCard(){
+function buildTajwidCard(all){
   const list=$("r-tjlist");list.innerHTML="";
-  for(let a=R.from;a<=R.to;a++){
+  // ayahs réellement récitées (pas celles avant le point de départ)
+  const recited=[...new Set(R.words.filter(w=>w.state!=="pre").map(w=>w.a))];
+  const withErr=new Set(R.aligner.errors.map(e=>e.a));
+  let show=all?recited:recited.filter(a=>withErr.has(a));
+  if(!all&&!show.length)show=recited.slice(0,3);
+  for(const a of show){
     const an=R.tj[a];if(!an)continue;const seen=new Set(),chips=[];
     an.rules.forEach(r=>{const k=r.k+"|"+r.w;if(!seen.has(k)){seen.add(k);chips.push(r)}});
     const div=document.createElement("div");div.className="tjay";
@@ -1011,10 +1033,14 @@ function buildTajwidCard(){
       <p class="muted" id="tjmsg${a}"></p>`;
     list.appendChild(div);
   }
+  if(show.length<recited.length){const b=document.createElement("button");b.className="btn ghost";b.dataset.all="1";
+    b.textContent=`Voir les ${recited.length} ayahs récitées`;list.appendChild(b)}
+  $("r-tjinfo").textContent=all||show.length===recited.length?"":withErr.size?`Ayahs où tu t'es trompé (${show.length} sur ${recited.length}).`:`Aucune erreur : voici les premières ayahs.`;
   $("r-tjcard").hidden=false;
 }
 $("r-tjlist").onclick=async e=>{
   const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.all){buildTajwidCard(true);return}
   if(b.dataset.stop){stopClips();return}
   if(b.dataset.own){$("tjmsg"+b.dataset.own).textContent=playOwn(+b.dataset.own);return}
   if(b.dataset.ref){const a=+b.dataset.ref;$("tjmsg"+a).textContent="Chargement…";let m="";try{m=await playSheikh(R.s,a)}catch(err){m="Audio du cheikh indisponible."}$("tjmsg"+a).textContent=m;return}
