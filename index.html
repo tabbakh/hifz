@@ -421,15 +421,23 @@ const TJS_URL="https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5/dist
 const WORKER_SRC=`
 import {pipeline,env} from "${TJS_URL}";
 env.allowLocalModels=false;
-let asr=null;
+let asr=null,device="wasm";
+const prog=p=>self.postMessage({type:"progress",p});
+async function make(dev){return pipeline("automatic-speech-recognition","${QURAN_MODEL}",{dtype:"fp32",device:dev,progress_callback:prog})}
 self.onmessage=async e=>{const m=e.data;
   if(m.type==="load"){
-    try{asr=await pipeline("automatic-speech-recognition","${QURAN_MODEL}",{dtype:"fp32",device:"wasm",progress_callback:p=>self.postMessage({type:"progress",p})});self.postMessage({type:"ready"})}
-    catch(err){self.postMessage({type:"error",msg:String(err&&err.message||err)})}
+    try{
+      let ok=false;
+      if(self.navigator&&navigator.gpu){try{const ad=await navigator.gpu.requestAdapter();if(ad){asr=await make("webgpu");device="webgpu";
+        await asr(new Float32Array(16000),{language:"arabic",task:"transcribe"});ok=true}}catch(err){asr=null}}
+      if(!ok){asr=await make("wasm");device="wasm"}
+      self.postMessage({type:"ready",device});
+    }catch(err){self.postMessage({type:"error",msg:String(err&&err.message||err)})}
   }
   if(m.type==="run"){
-    try{const r=await asr(m.audio,{language:"arabic",task:"transcribe"});self.postMessage({type:"text",id:m.id,text:r.text||""})}
-    catch(err){self.postMessage({type:"text",id:m.id,text:"",err:String(err)})}
+    const t0=performance.now();
+    try{const r=await asr(m.audio,{language:"arabic",task:"transcribe"});self.postMessage({type:"text",id:m.id,text:r.text||"",ms:performance.now()-t0,dur:m.audio.length/16000})}
+    catch(err){self.postMessage({type:"text",id:m.id,text:"",err:String(err&&err.message||err)})}
   }
 };`;
 const QASR={worker:null,state:"idle",files:{},waiters:[],cbs:{},seq:0};
@@ -446,9 +454,13 @@ function loadQuranModel(){
       if(m.type==="progress"&&m.p&&m.p.file&&m.p.total){QASR.files[m.p.file]={l:m.p.loaded||0,t:m.p.total};
         let l=0,t=0;for(const f of Object.values(QASR.files)){l+=f.l;t+=f.t}
         asrStatus(`Modèle Coran : téléchargement ${Math.round(100*l/t)} % (${(l/1048576).toFixed(0)} / ${(t/1048576).toFixed(0)} Mo). Une seule fois, il reste ensuite sur l'appareil.`)}
-      if(m.type==="ready"){QASR.state="ready";asrStatus("Modèle Coran prêt : la correction arrive après chaque pause de ta récitation.");QASR.waiters.splice(0).forEach(w=>w.res())}
+      if(m.type==="ready"){QASR.state="ready";QASR.device=m.device;asrStatus("Modèle Coran prêt"+(m.device==="webgpu"?" (accélération graphique activée)":"")+" : la correction arrive après chaque pause de ta récitation.");QASR.waiters.splice(0).forEach(w=>w.res())}
       if(m.type==="error"){QASR.state="idle";asrStatus("Le modèle Coran n'a pas pu se charger ("+m.msg+"). Vérifie ta connexion, ou repasse sur Google.");QASR.waiters.splice(0).forEach(w=>w.rej(new Error(m.msg)))}
-      if(m.type==="text"&&QASR.cbs[m.id]){QASR.cbs[m.id](m.text);delete QASR.cbs[m.id]}
+      if(m.type==="text"){
+        if(m.err)asrStatus("Le modèle Coran a rencontré une erreur pendant l'analyse : "+m.err);
+        else if(m.ms){const r=m.ms/1000/Math.max(.1,m.dur);asrStatus(`Modèle Coran (${QASR.device==="webgpu"?"accélération graphique":"processeur"}) : ${(m.dur).toFixed(1)} s de récitation analysées en ${(m.ms/1000).toFixed(1)} s.`+(r>1.5?" Ce téléphone est lent pour ce modèle : fais des pauses plus fréquentes, ou utilise Google.":""))}
+        if(QASR.cbs[m.id]){QASR.cbs[m.id](m.text);delete QASR.cbs[m.id]}
+      }
     };
     QASR.worker.onerror=e=>{QASR.state="idle";asrStatus("Le modèle Coran n'a pas pu démarrer.");QASR.waiters.splice(0).forEach(w=>w.rej(e))};
     QASR.worker.postMessage({type:"load"});
@@ -457,7 +469,7 @@ function loadQuranModel(){
 function transcribe(audio){return new Promise(res=>{const id=++QASR.seq;QASR.cbs[id]=res;QASR.worker.postMessage({type:"run",id,audio},[audio.buffer])})}
 /* Même interface que makeRecognizer : capte le micro, découpe aux pauses, transcrit chaque morceau. */
 function makeQuranRecognizer(onWords,onInterim,onStateChange){
-  let active=false,ctx=null,stream=null,node=null,src=null,seg=[],segLen=0,silence=0,speech=0,floor=0.004,queue=Promise.resolve(),pending=0;
+  let active=false,ctx=null,stream=null,node=null,src=null,seg=[],segLen=0,silence=0,speech=0,floor=0.02,queue=Promise.resolve(),pending=0;
   const SR16=16000,FRAME=480;
   function flush(){
     if(segLen<SR16*0.6||speech<6){seg=[];segLen=0;speech=0;return}
@@ -470,12 +482,13 @@ function makeQuranRecognizer(onWords,onInterim,onStateChange){
     let d=buf;if(ctx.sampleRate!==SR16){const r=ctx.sampleRate/SR16,n=Math.floor(buf.length/r);d=new Float32Array(n);for(let i=0;i<n;i++)d[i]=buf[Math.floor(i*r)]}
     for(let i=0;i+FRAME<=d.length;i+=FRAME){
       const f=d.subarray(i,i+FRAME);let e=0;for(let k=0;k<f.length;k++)e+=f[k]*f[k];const rms=Math.sqrt(e/f.length);
-      const loud=rms>Math.max(0.012,floor*3);
-      if(!loud)floor=floor*0.995+rms*0.005;
+      // niveau de bruit de fond : descend vite, monte lentement
+      if(rms<floor)floor=floor*0.7+rms*0.3;else floor+=(rms-floor)*0.002;
+      const loud=rms>Math.max(0.006,floor*2.5);
       if(loud){speech++;silence=0}else silence++;
       if(speech||segLen){seg.push(new Float32Array(f));segLen+=f.length}
-      // fin de phrase : 0,7 s de silence, ou 25 s au maximum
-      if((speech&&silence>=22)||segLen>=SR16*25)flush();
+      // fin de phrase : 0,6 s de silence, ou 12 s au maximum (correction plus rapide)
+      if((speech&&silence>=20)||segLen>=SR16*12)flush();
       else if(!speech&&segLen>SR16*0.5){seg=[];segLen=0}
     }
   }
