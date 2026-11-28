@@ -309,6 +309,11 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
     <div class="row" style="margin-bottom:10px"><label>Riwaya (texte, correction et audio)<select class="riw-sel" id="set-riwaya"><option value="hafs">Hafs ʿan ʿĀṣim</option><option value="qalun">Qaloun ʿan Nāfiʿ</option></select></label></div>
     <label class="chk" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="set-awake"> Garder l'écran allumé tant que l'application est ouverte</label>
     <p class="muted" id="set-awake-info" style="margin:6px 0 0"></p>
+    <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px">
+      <div class="row"><button class="btn ghost" id="diag-run">Diagnostic du modèle Coran</button><button class="btn ghost" id="diag-copy" hidden>Copier le rapport</button></div>
+      <p class="muted" id="diag-help" hidden>Pendant l'étape « Micro », récite à voix haute : <span style="font-family:var(--f-ar);font-size:20px">قُلْ هُوَ ٱللَّهُ أَحَدٌ ٱللَّهُ ٱلصَّمَدُ</span></p>
+      <pre id="diag-out" hidden style="white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;margin:0;max-height:50vh;overflow:auto"></pre>
+    </div>
   </div>
   <div class="card">
     <h2>Statistiques</h2>
@@ -500,14 +505,14 @@ function loadQuranModel(){
         let l=0,t=0;for(const f of Object.values(QASR.files)){l+=f.l;t+=f.t}
         asrStatus(`Modèle Coran : téléchargement ${Math.round(100*l/t)} % (${(l/1048576).toFixed(0)} / ${(t/1048576).toFixed(0)} Mo). Une seule fois, il reste ensuite sur l'appareil.`)}
       if(m.type==="ready"){QASR.state="ready";QASR.device=m.device;asrStatus("Modèle Coran prêt"+(m.device==="webgpu"?" (accélération graphique activée)":"")+" : la correction arrive après chaque pause de ta récitation.");QASR.waiters.splice(0).forEach(w=>w.res())}
-      if(m.type==="error"){QASR.state="idle";asrStatus("Le modèle Coran n'a pas pu se charger ("+m.msg+"). Vérifie ta connexion, ou repasse sur Google.");QASR.waiters.splice(0).forEach(w=>w.rej(new Error(m.msg)))}
+      if(m.type==="error"){QASR.state="idle";QASR.lastError=m.msg;asrStatus("Le modèle Coran n'a pas pu se charger ("+m.msg+"). Vérifie ta connexion, ou repasse sur Google.");QASR.waiters.splice(0).forEach(w=>w.rej(new Error(m.msg)))}
       if(m.type==="text"){
         if(m.err)asrStatus("Le modèle Coran a rencontré une erreur pendant l'analyse : "+m.err);
         else if(m.ms){const r=m.ms/1000/Math.max(.1,m.dur);asrStatus(`Modèle Coran (${QASR.device==="webgpu"?"accélération graphique":"processeur"}) : ${(m.dur).toFixed(1)} s de récitation analysées en ${(m.ms/1000).toFixed(1)} s.`+(r>1.5?" Ce téléphone est lent pour ce modèle : fais des pauses plus fréquentes, ou utilise Google.":""))}
         if(QASR.cbs[m.id]){QASR.cbs[m.id](m.text);delete QASR.cbs[m.id]}
       }
     };
-    QASR.worker.onerror=e=>{QASR.state="idle";asrStatus("Le modèle Coran n'a pas pu démarrer.");QASR.waiters.splice(0).forEach(w=>w.rej(e))};
+    QASR.worker.onerror=e=>{QASR.state="idle";QASR.lastError="démarrage du worker : "+((e&&e.message)||"erreur inconnue (bibliothèque non téléchargée ?)");asrStatus("Le modèle Coran n'a pas pu démarrer.");QASR.waiters.splice(0).forEach(w=>w.rej(e))};
     QASR.worker.postMessage({type:"load"});
   });
 }
@@ -1407,6 +1412,49 @@ function syncRiwSwitch(){document.querySelectorAll(".riw-switch button").forEach
 document.querySelectorAll(".riw-switch button").forEach(b=>b.onclick=()=>setRiwaya(b.dataset.riw));
 syncRiwSwitch();
 renderLegend();loadRecite();renderHifz();findReciters();
+
+/* ---------------- Diagnostic du modèle Coran ---------------- */
+$("diag-run").onclick=async()=>{
+  const out=$("diag-out"),btn=$("diag-run"),lines=[];out.hidden=false;$("diag-copy").hidden=true;btn.disabled=true;
+  const log=t=>{lines.push(t);out.textContent=lines.join("\n");out.scrollTop=out.scrollHeight};
+  const step=async(name,fn)=>{const t0=performance.now();log("… "+name);try{const r=await fn();lines[lines.length-1]="✓ "+name+(r?" : "+r:"")+` (${((performance.now()-t0)/1000).toFixed(1)} s)`;out.textContent=lines.join("\n");return true}
+    catch(e){lines[lines.length-1]="✗ "+name+" : "+((e&&(e.message||e.name))||e);out.textContent=lines.join("\n");return false}};
+  // le contexte audio doit naître pendant le clic
+  let actxD=null;try{actxD=new(window.AudioContext||window.webkitAudioContext)();actxD.resume&&actxD.resume()}catch(e){}
+  log("Hifz — diagnostic du "+new Date().toLocaleString("fr-FR"));
+  log("Appareil : "+navigator.userAgent);
+  log(`Mémoire annoncée : ${navigator.deviceMemory?navigator.deviceMemory+" Go":"inconnue"} · Processeurs : ${navigator.hardwareConcurrency||"?"} · Riwaya : ${RIW_NAME[RIWAYA]} · Moteur choisi : ${curEngine()}`);
+  log(`WebAssembly : ${window.WebAssembly?"oui":"NON"} · Worker : ${window.Worker?"oui":"NON"} · WebGPU : ${navigator.gpu?"présent":"absent"} · Micro (API) : ${navigator.mediaDevices&&navigator.mediaDevices.getUserMedia?"oui":"NON"} · Adresse : ${location.protocol}//${location.host}`);
+  try{if(navigator.storage&&navigator.storage.estimate){const e=await navigator.storage.estimate();log(`Stockage : ${(e.usage/1048576).toFixed(0)} Mo utilisés sur ${(e.quota/1048576).toFixed(0)} Mo disponibles`)}}catch(e){}
+  const okLib=await step("Téléchargement de la bibliothèque (cdn.jsdelivr.net)",async()=>{const r=await fetch(TJS_URL,{method:"HEAD",cache:"no-store"});if(!r.ok)throw new Error("HTTP "+r.status);return"accessible"});
+  await step("Accès aux fichiers du modèle (huggingface.co)",async()=>{const r=await fetch(`https://huggingface.co/${QURAN_MODEL}/resolve/main/config.json`,{cache:"no-store"});if(!r.ok)throw new Error("HTTP "+r.status);await r.json();return"accessible"});
+  const okModel=okLib&&await step("Chargement du modèle Coran (≈150 Mo la première fois)",async()=>{
+    const t=setInterval(()=>{const st=$("asr-status").textContent;if(st)lines[lines.length-1]="… Chargement du modèle Coran — "+st.replace(/^Modèle Coran : /,"");out.textContent=lines.join("\n")},1000);
+    try{await loadQuranModel()}catch(e){throw new Error(QASR.lastError||e.message||e)}finally{clearInterval(t)}
+    return QASR.device==="webgpu"?"prêt, accélération graphique (WebGPU)":"prêt, processeur (WASM)"});
+  if(okModel)await step("Analyse d'un son de test (2 s de silence)",async()=>{const t0=performance.now();const txt=await transcribe(new Float32Array(32000));return`${((performance.now()-t0)/1000).toFixed(1)} s, texte : « ${txt.trim()} »`});
+  let rec=null;
+  await step("Micro : enregistrement de 6 s (récite maintenant)",async()=>{
+    $("diag-help").hidden=false;
+    const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+    const ctx=actxD||new(window.AudioContext||window.webkitAudioContext)();if(ctx.state==="suspended")await ctx.resume();
+    const src=ctx.createMediaStreamSource(st),node=ctx.createScriptProcessor(4096,1,1),chunks=[];let peak=0;
+    node.onaudioprocess=e=>{const d=e.inputBuffer.getChannelData(0);chunks.push(new Float32Array(d));for(let i=0;i<d.length;i+=8)peak=Math.max(peak,Math.abs(d[i]))};
+    src.connect(node);node.connect(ctx.destination);
+    await new Promise(r=>setTimeout(r,6000));
+    node.disconnect();src.disconnect();st.getTracks().forEach(t=>t.stop());
+    const n=chunks.reduce((a,c)=>a+c.length,0);if(!n)throw new Error("aucun son reçu (contexte audio : "+ctx.state+")");
+    const all=new Float32Array(n);let o=0;for(const c of chunks){all.set(c,o);o+=c.length}
+    const r=ctx.sampleRate/16000,m=Math.floor(n/r);rec=new Float32Array(m);for(let i=0;i<m;i++)rec[i]=all[Math.floor(i*r)];
+    try{ctx.close()}catch(e){}
+    return`${(n/ctx.sampleRate).toFixed(1)} s reçues à ${ctx.sampleRate} Hz, niveau max ${peak.toFixed(3)}${peak<0.01?" (TRÈS FAIBLE)":""}`});
+  $("diag-help").hidden=true;
+  if(okModel&&rec)await step("Reconnaissance de ta récitation",async()=>{const t0=performance.now();const txt=await transcribe(rec);return`« ${txt.trim()||"(rien reconnu)"} » en ${((performance.now()-t0)/1000).toFixed(1)} s`});
+  log("Fin du diagnostic.");btn.disabled=false;$("diag-copy").hidden=false;
+};
+$("diag-copy").onclick=async()=>{const t=$("diag-out").textContent;
+  try{await navigator.clipboard.writeText(t);$("diag-copy").textContent="✓ Rapport copié"}
+  catch(e){const r=document.createRange();r.selectNodeContents($("diag-out"));const sel=getSelection();sel.removeAllRanges();sel.addRange(r);$("diag-copy").textContent="Texte sélectionné : copie-le"}};
 
 /* écran toujours allumé (Screen Wake Lock) : repris automatiquement quand on revient dans l'application */
 const AWAKE={lock:null};
