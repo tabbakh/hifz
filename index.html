@@ -80,6 +80,9 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .w.err{color:var(--err);background:var(--err-soft)}
 .w.fix{color:var(--warn);background:var(--warn-soft)}
 .w.pre{opacity:.4}
+.tapbar{position:fixed;left:0;right:0;bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:30;display:flex;justify-content:center;padding:0 max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px))}
+.tapbar button{font-size:17px;padding:14px 20px;box-shadow:0 6px 24px rgba(0,0,0,.25);width:100%;max-width:520px;justify-content:center}
+@media (min-width:641px){.tapbar{bottom:24px}}
 .found{border-radius:10px;padding:10px 12px;background:var(--accent-soft);color:var(--accent);font-weight:600;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
 .found .alt{font:500 13px var(--f-ui);border:1px solid var(--accent);background:transparent;color:var(--accent);border-radius:99px;padding:3px 10px;cursor:pointer}
 .w.miss{color:var(--err);background:var(--err-soft);text-decoration:underline wavy}
@@ -330,6 +333,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
 </section>
 </div>
 
+<div class="tapbar" id="tap-mic" hidden><button class="btn" id="tap-mic-btn">🎙 Touche ici pour activer le micro</button></div>
 <script>
 "use strict";
 /* ---------------- Données des sourates ---------------- */
@@ -545,19 +549,18 @@ function makeQuranRecognizer(onWords,onInterim,onStateChange){
   return{
     start(){
       active=true;onStateChange(true);
-      // créé tout de suite, pendant le clic : sinon le navigateur le laisse en pause et aucun son n'arrive
-      try{ctx=new(window.AudioContext||window.webkitAudioContext)();ctx.resume&&ctx.resume()}catch(e){}
       if(QASR.state!=="ready")onInterim("Chargement du modèle Coran…");
-      loadQuranModel().then(()=>navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})).then(st=>{
+      loadQuranModel().then(()=>navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})).then(async st=>{
         if(!active){st.getTracks().forEach(t=>t.stop());return}
-        stream=st;if(ctx.state==="suspended"&&ctx.resume)ctx.resume();
+        stream=st;ctx=await micContext();
+        if(!active){st.getTracks().forEach(t=>t.stop());closeMicContext(ctx);return}
         src=ctx.createMediaStreamSource(st);node=ctx.createScriptProcessor(4096,1,1);
         node.onaudioprocess=e=>{if(!active)return;const d=e.inputBuffer.getChannelData(0);onAudio(d);
           let m=0;for(let i=0;i<d.length;i+=16)m=Math.max(m,Math.abs(d[i]));showLevel(m)};
         src.connect(node);node.connect(ctx.destination);onInterim("🎙 J'écoute…");
-      }).catch(e=>{active=false;try{ctx&&ctx.close()}catch(_){}onStateChange(false,e&&e.name==="NotAllowedError"?MIC_HELP:e&&e.name==="NotFoundError"?"Aucun micro trouvé sur cet appareil.":e&&e.name==="NotReadableError"?"Le micro est utilisé par une autre application. Ferme-la et réessaie.":"Le modèle Coran n'est pas disponible : "+(e&&e.message||e))});
+      }).catch(e=>{active=false;closeMicContext(ctx);onStateChange(false,e&&e.name==="NotAllowedError"?MIC_HELP:e&&e.name==="NotFoundError"?"Aucun micro trouvé sur cet appareil.":e&&e.name==="NotReadableError"?"Le micro est utilisé par une autre application. Ferme-la et réessaie.":"Le modèle Coran n'est pas disponible : "+(e&&e.message||e))});
     },
-    stop(){if(!active)return;active=false;showLevel(-1);flush();try{node&&node.disconnect();src&&src.disconnect();ctx&&ctx.close()}catch(e){}if(stream)stream.getTracks().forEach(t=>t.stop());if(!pending)onStateChange(false)},
+    stop(){if(!active)return;active=false;showLevel(-1);flush();try{node&&node.disconnect();src&&src.disconnect()}catch(e){}closeMicContext(ctx);if(stream)stream.getTracks().forEach(t=>t.stop());if(!pending)onStateChange(false)},
     get active(){return active}
   };
 }
@@ -566,20 +569,41 @@ function curEngine(){const e=$("r-engine").value;return ENGINE_OK[e]?e:(ENGINE_O
 function makeEngine(onWords,onInterim,onState,onBusy){return curEngine()==="quran"?makeQuranRecognizer(onWords,onInterim,onState):makeRecognizer(onWords,onInterim,onState,onBusy)}
 const canSpeak=()=>ENGINE_OK.google||ENGINE_OK.quran;
 
+/* Contexte audio pour le micro.
+   Sur Android, Chrome met en pause un contexte créé avant la demande d'autorisation du micro
+   et ne le relance pas seul : on le crée une fois le micro obtenu (Chrome le démarre alors),
+   et s'il reste en pause, un bandeau demande un appui, qui le relance. */
+let tapWaiters=[];
+$("tap-mic-btn").onclick=()=>{const w=tapWaiters;tapWaiters=[];$("tap-mic").hidden=true;w.forEach(f=>f())};
+function askTap(ctx){
+  return new Promise(res=>{$("tap-mic").hidden=false;
+    tapWaiters.push(()=>{try{ctx.resume().then(res,res)}catch(e){res()}})});   // resume() appelé pendant l'appui
+}
+async function micContext(){
+  const C=window.AudioContext||window.webkitAudioContext;const ctx=new C();
+  if(ctx.state!=="running"){try{await Promise.race([ctx.resume(),new Promise(r=>setTimeout(r,700))])}catch(e){}}
+  if(ctx.state!=="running")await askTap(ctx);
+  // si le contexte se remet en pause en cours de route (appel, écran éteint…), on redemande un appui
+  ctx.onstatechange=()=>{if(ctx.state==="suspended"&&!ctx._closing)askTap(ctx)};
+  return ctx;
+}
+function closeMicContext(ctx){if(!ctx)return;ctx._closing=true;$("tap-mic").hidden=true;tapWaiters=[];try{ctx.close()}catch(e){}}
+
 /* niveau du micro (barre sous les boutons) */
 let lvlPeak=0;
 function showLevel(v){const m=$("r-meter");if(v<0){m.hidden=true;return}m.hidden=false;lvlPeak=Math.max(v,lvlPeak*0.85);$("r-level").style.width=Math.min(100,Math.round(lvlPeak*300))+"%"}
 $("r-mictest").onclick=()=>{
   const btn=$("r-mictest");if(btn.dataset.on){btn.dataset.stop="1";return}
-  let ctx;try{ctx=new(window.AudioContext||window.webkitAudioContext)();ctx.resume&&ctx.resume()}catch(e){}
+  let ctx=null;
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$("r-alert").hidden=false;$("r-alert").textContent="Ce navigateur ne donne pas accès au micro. Ouvre la page dans Chrome (Android) ou Safari (iPhone), à l'adresse en https://.";return}
   btn.dataset.on="1";btn.textContent="Arrêter le test";$("r-metertxt").textContent="Parle : la barre doit bouger…";showLevel(0);
-  navigator.mediaDevices.getUserMedia({audio:true}).then(st=>{
+  navigator.mediaDevices.getUserMedia({audio:true}).then(async st=>{
+    ctx=await micContext();
     const src=ctx.createMediaStreamSource(st),an=ctx.createAnalyser();an.fftSize=1024;src.connect(an);const d=new Float32Array(an.fftSize);
     let max=0;const t0=Date.now();
     (function tick(){an.getFloatTimeDomainData(d);let m=0;for(const x of d)m=Math.max(m,Math.abs(x));max=Math.max(max,m);showLevel(m);
       if(Date.now()-t0<6000&&!btn.dataset.stop){requestAnimationFrame(tick);return}
-      st.getTracks().forEach(t=>t.stop());try{ctx.close()}catch(e){}delete btn.dataset.on;delete btn.dataset.stop;btn.textContent="Tester le micro";
+      st.getTracks().forEach(t=>t.stop());closeMicContext(ctx);delete btn.dataset.on;delete btn.dataset.stop;btn.textContent="Tester le micro";
       $("r-metertxt").textContent=max>0.05?"✓ Le micro fonctionne : il capte bien ta voix.":max>0.005?"Le micro capte un son très faible : rapproche-toi du téléphone.":"✗ Aucun son reçu : vérifie que le micro n'est pas coupé ou utilisé par une autre application.";
       setTimeout(()=>{if(!btn.dataset.on)$("r-meter").hidden=true},6000);
     })();
@@ -1419,8 +1443,6 @@ $("diag-run").onclick=async()=>{
   const log=t=>{lines.push(t);out.textContent=lines.join("\n");out.scrollTop=out.scrollHeight};
   const step=async(name,fn)=>{const t0=performance.now();log("… "+name);try{const r=await fn();lines[lines.length-1]="✓ "+name+(r?" : "+r:"")+` (${((performance.now()-t0)/1000).toFixed(1)} s)`;out.textContent=lines.join("\n");return true}
     catch(e){lines[lines.length-1]="✗ "+name+" : "+((e&&(e.message||e.name))||e);out.textContent=lines.join("\n");return false}};
-  // le contexte audio doit naître pendant le clic
-  let actxD=null;try{actxD=new(window.AudioContext||window.webkitAudioContext)();actxD.resume&&actxD.resume()}catch(e){}
   log("Hifz — diagnostic du "+new Date().toLocaleString("fr-FR"));
   log("Appareil : "+navigator.userAgent);
   log(`Mémoire annoncée : ${navigator.deviceMemory?navigator.deviceMemory+" Go":"inconnue"} · Processeurs : ${navigator.hardwareConcurrency||"?"} · Riwaya : ${RIW_NAME[RIWAYA]} · Moteur choisi : ${curEngine()}`);
@@ -1437,17 +1459,17 @@ $("diag-run").onclick=async()=>{
   await step("Micro : enregistrement de 6 s (récite maintenant)",async()=>{
     $("diag-help").hidden=false;
     const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
-    const ctx=actxD||new(window.AudioContext||window.webkitAudioContext)();if(ctx.state==="suspended")await ctx.resume();
+    const ctx=await micContext();const ctxState=ctx.state;
     const src=ctx.createMediaStreamSource(st),node=ctx.createScriptProcessor(4096,1,1),chunks=[];let peak=0;
     node.onaudioprocess=e=>{const d=e.inputBuffer.getChannelData(0);chunks.push(new Float32Array(d));for(let i=0;i<d.length;i+=8)peak=Math.max(peak,Math.abs(d[i]))};
     src.connect(node);node.connect(ctx.destination);
     await new Promise(r=>setTimeout(r,6000));
     node.disconnect();src.disconnect();st.getTracks().forEach(t=>t.stop());
-    const n=chunks.reduce((a,c)=>a+c.length,0);if(!n)throw new Error("aucun son reçu (contexte audio : "+ctx.state+")");
+    const n=chunks.reduce((a,c)=>a+c.length,0);if(!n){const st2=ctx.state;closeMicContext(ctx);throw new Error("aucun son reçu (contexte audio : "+st2+")")}
     const all=new Float32Array(n);let o=0;for(const c of chunks){all.set(c,o);o+=c.length}
     const r=ctx.sampleRate/16000,m=Math.floor(n/r);rec=new Float32Array(m);for(let i=0;i<m;i++)rec[i]=all[Math.floor(i*r)];
-    try{ctx.close()}catch(e){}
-    return`${(n/ctx.sampleRate).toFixed(1)} s reçues à ${ctx.sampleRate} Hz, niveau max ${peak.toFixed(3)}${peak<0.01?" (TRÈS FAIBLE)":""}`});
+    const sr=ctx.sampleRate;closeMicContext(ctx);
+    return`contexte audio ${ctxState}, ${(n/sr).toFixed(1)} s reçues à ${sr} Hz, niveau max ${peak.toFixed(3)}${peak<0.01?" (TRÈS FAIBLE)":""}`});
   $("diag-help").hidden=true;
   if(okModel&&rec)await step("Reconnaissance de ta récitation",async()=>{const t0=performance.now();const txt=await transcribe(rec);return`« ${txt.trim()||"(rien reconnu)"} » en ${((performance.now()-t0)/1000).toFixed(1)} s`});
   log("Fin du diagnostic.");btn.disabled=false;$("diag-copy").hidden=false;
