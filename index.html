@@ -31,6 +31,8 @@
   --ok:#5fd394; --ok-soft:#173326; --err:#ff8a80; --err-soft:#3a1b19; --warn:#f0b35a; --warn-soft:#352816;
   --tj-ghunna:#57d27a; --tj-ikhfa:#3fc7d6; --tj-silent:#77817c; --tj-qalqala:#7fa6ff; --tj-madd2:#ffb547; --tj-madd4:#ff7aa8; --tj-madd6:#ff6b6b; --tj-izhar:#b99bff;
   color-scheme:dark;}}
+@font-face{font-family:"KFGQPC Qaloun";src:url("data/fonts/UthmanicQaloun-v-3.0.ttf") format("truetype");font-display:swap}
+:root.riw-qalun{--f-ar:"KFGQPC Qaloun","Amiri Quran","Amiri",serif}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0}
@@ -165,6 +167,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
       <label>De l'ayah<input type="number" id="r-from" min="1" value="1"></label>
       <label>À l'ayah<input type="number" id="r-to" min="1" value="7"></label>
       <label>Reconnaissance<select id="r-engine"><option value="google">Google (Chrome) · instantanée</option><option value="quran">Modèle Coran (Tarteel) · sans Google</option></select></label>
+      <label>Riwaya<select class="riw-sel" id="r-riw"><option value="hafs">Hafs ʿan ʿĀṣim</option><option value="qalun">Qaloun ʿan Nāfiʿ</option></select></label>
       <label>Tolérance<select id="r-tol"><option value="0">Stricte</option><option value="1" selected>Normale</option><option value="2">Souple</option></select></label>
       <label class="chk"><input type="checkbox" id="r-hide" checked> Cacher le texte</label>
       <label class="chk"><input type="checkbox" id="r-tj" checked> Couleurs du tajwid</label>
@@ -201,7 +204,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
   </div>
   <div class="card" id="r-tjcard" hidden>
     <h2>Vérification du tajwid</h2>
-    <p class="muted">Pour chaque ayah, les règles présentes sont listées. Écoute ta récitation puis celle du Cheikh Soufi, et touche une règle que tu n'as pas bien appliquée pour la noter « à revoir ».</p>
+    <p class="muted">Pour chaque ayah, les règles présentes sont listées. Écoute ta récitation puis celle du récitateur, et touche une règle que tu n'as pas bien appliquée pour la noter « à revoir ».</p>
     <p class="muted" id="r-tjinfo" style="font-weight:600"></p>
     <div id="r-tjlist" style="display:flex;flex-direction:column;gap:10px"></div>
   </div>
@@ -250,7 +253,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
 <!-- ============ ÉCOUTER ============ -->
 <section class="view" id="v-listen">
   <div class="card">
-    <h2>Écoute en boucle — Cheikh Abderrachid Soufi</h2>
+    <h2 id="l-title">Écoute en boucle — Cheikh Abderrachid Soufi</h2>
     <div class="row">
       <label>Sourate<select id="l-surah"></select></label>
       <label>De<input type="number" id="l-from" min="1" value="1"></label>
@@ -259,7 +262,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
       <label>Répéter le passage<select id="l-loop"><option value="0">À l'infini</option><option>1</option><option>3</option><option>5</option><option>10</option><option>20</option></select></label>
       <label>Pause (s)<input type="number" id="l-gap" min="0" step="0.5" value="0"></label>
       <label>Vitesse<select id="l-rate"><option>0.75</option><option>0.9</option><option selected>1</option><option>1.1</option><option>1.25</option></select></label>
-      <label>Riwaya<select id="l-moshaf"><option>Recherche…</option></select></label>
+      <label>Récitateur<select id="l-moshaf"><option>Recherche…</option></select></label>
     </div>
     <p class="muted" id="l-src"></p>
   </div>
@@ -298,6 +301,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
   </div>
   <div class="card">
     <h2>Réglages</h2>
+    <div class="row" style="margin-bottom:10px"><label>Riwaya (texte, correction et audio)<select class="riw-sel" id="set-riwaya"><option value="hafs">Hafs ʿan ʿĀṣim</option><option value="qalun">Qaloun ʿan Nāfiʿ</option></select></label></div>
     <label class="chk" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="set-awake"> Garder l'écran allumé tant que l'application est ouverte</label>
     <p class="muted" id="set-awake-info" style="margin:6px 0 0"></p>
   </div>
@@ -320,7 +324,12 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
 "use strict";
 /* ---------------- Données des sourates ---------------- */
 const NAMES="الفاتحة البقرة آل_عمران النساء المائدة الأنعام الأعراف الأنفال التوبة يونس هود يوسف الرعد إبراهيم الحجر النحل الإسراء الكهف مريم طه الأنبياء الحج المؤمنون النور الفرقان الشعراء النمل القصص العنكبوت الروم لقمان السجدة الأحزاب سبأ فاطر يس الصافات ص الزمر غافر فصلت الشورى الزخرف الدخان الجاثية الأحقاف محمد الفتح الحجرات ق الذاريات الطور النجم القمر الرحمن الواقعة الحديد المجادلة الحشر الممتحنة الصف الجمعة المنافقون التغابن الطلاق التحريم الملك القلم الحاقة المعارج نوح الجن المزمل المدثر القيامة الإنسان المرسلات النبأ النازعات عبس التكوير الانفطار المطففين الانشقاق البروج الطارق الأعلى الغاشية الفجر البلد الشمس الليل الضحى الشرح التين العلق القدر البينة الزلزلة العاديات القارعة التكاثر العصر الهمزة الفيل قريش الماعون الكوثر الكافرون النصر المسد الإخلاص الفلق الناس".split(" ").map(s=>s.replace("_"," "));
-const COUNTS="7,286,200,176,120,165,206,75,129,109,123,111,43,52,99,128,111,110,98,135,112,78,118,64,77,227,93,88,69,60,34,30,73,54,45,83,182,88,75,85,54,53,89,59,37,35,38,29,18,45,60,49,62,55,78,96,29,22,24,13,14,11,11,18,12,12,30,52,52,44,28,28,20,56,40,31,50,40,46,42,29,19,36,25,22,17,19,26,30,20,15,21,11,8,8,19,5,8,8,11,11,8,3,9,5,4,7,3,6,3,5,4,5,6".split(",").map(Number);
+const COUNTS_QALUN="7,285,200,175,122,167,206,76,130,109,121,111,44,54,99,128,110,105,99,134,111,76,119,62,77,226,95,88,69,59,33,30,73,54,46,82,182,86,72,84,53,50,89,56,36,34,39,29,18,45,60,47,61,55,77,99,28,21,24,13,14,11,11,18,12,12,31,52,52,44,30,28,18,55,39,31,50,40,45,42,29,19,36,25,22,17,19,26,32,20,15,21,11,8,8,20,5,8,9,11,10,8,3,9,5,5,6,3,6,3,5,4,5,6".split(",").map(Number); // compte médinois (madani-last), basmala non comptée
+let RIWAYA=(()=>{try{return JSON.parse(localStorage.getItem("hifz:riwaya"))==="qalun"?"qalun":"hafs"}catch(e){return"hafs"}})();
+document.documentElement.classList.toggle("riw-qalun",RIWAYA==="qalun");
+const RIW_NAME={hafs:"Hafs",qalun:"Qaloun"};
+const COUNTS_HAFS="7,286,200,176,120,165,206,75,129,109,123,111,43,52,99,128,111,110,98,135,112,78,118,64,77,227,93,88,69,60,34,30,73,54,45,83,182,88,75,85,54,53,89,59,37,35,38,29,18,45,60,49,62,55,78,96,29,22,24,13,14,11,11,18,12,12,30,52,52,44,28,28,20,56,40,31,50,40,46,42,29,19,36,25,22,17,19,26,30,20,15,21,11,8,8,19,5,8,8,11,11,8,3,9,5,4,7,3,6,3,5,4,5,6".split(",").map(Number);
+let COUNTS=RIWAYA==="qalun"?COUNTS_QALUN:COUNTS_HAFS;
 const $=id=>document.getElementById(id);
 const pad3=n=>String(n).padStart(3,"0");
 const toAr=n=>String(n).replace(/\d/g,d=>"٠١٢٣٤٥٦٧٨٩"[d]);
@@ -341,8 +350,16 @@ const BASMALA_N=["بسم","الله","الرحمن","الرحيم"];
 /* retire la basmala en tête d'ayah 1 (comparaison sans harakat : l'ordre shadda/fatha varie selon les sources) */
 function stripBasmala(t){const w=t.split(/\s+/);let k=0,i=0;while(i<w.length&&k<4){if(!norm(w[i])){i++;continue}if(norm(w[i])!==BASMALA_N[k])return t;k++;i++}return k===4?w.slice(i).join(" ").trim()||t:t}
 const memText={};
+/* texte de Qaloun : KFGQPC UthmanicQaloun v3.0, publié avec l'application (data/qalun.json) */
+let QALUN=null,QALUN_P=null;
+function loadQalun(){
+  if(QALUN)return Promise.resolve(QALUN);
+  if(!QALUN_P)QALUN_P=fetch("data/qalun.json").then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.json()}).then(j=>QALUN=j).catch(e=>{QALUN_P=null;throw e});
+  return QALUN_P;
+}
 async function getSurah(s){
   if(memText[s])return memText[s];
+  if(RIWAYA==="qalun"){const d=await loadQalun();memText[s]=d.surahs[s-1];return memText[s]}
   const cached=store.get("txt2_"+s,null);
   if(cached&&cached.length===COUNTS[s-1]){memText[s]=cached;return cached}
   const r=await fetch(`https://api.alquran.cloud/v1/surah/${s}/quran-simple`);
@@ -355,7 +372,10 @@ async function getSurah(s){
 
 /* ---------------- Normalisation arabe et comparaison ---------------- */
 function norm(w){
-  return w.replace(/[ؐ-ًؚ-ٰٟۖ-ۭـ]/g,"")
+  return w
+    // lettres et signes propres au texte KFGQPC (Qaloun) : alifs à signe attaché, yā' barrée, tanwīn ouvert, petits signes
+    .replace(/[\u0870-\u0882]/g,"ا").replace(/[\u06D1\u06D2]/g,"ي").replace(/[\u08F0-\u08F2\u0887\u0888\u08C9]/g,"")
+    .replace(/[ؐ-ًؚ-ٰٟۖ-ۭـ]/g,"")
     .replace(/[أإآٱٲٳ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").replace(/ؤ/g,"و").replace(/ئ/g,"ي").replace(/ء/g,"")
     .replace(/[^ء-ي]/g,"");
 }
@@ -368,6 +388,8 @@ function lev(a,b){
 function same(heard,exp,tol){
   if(!heard||!exp)return false;
   if(heard===exp)return true;
+  // alif écrit ou sous-entendu (العٰلمين / العالمين, الرحمٰن / الرحمن) : on compare sans les alifs du milieu
+  const noA=x=>x[0]+x.slice(1).replace(/ا/g,"");if(heard.length>2&&noA(heard)===noA(exp))return true;
   // le moteur colle ou retire parfois le "و" / "ف" initial
   if(("و"+heard)===exp||("ف"+heard)===exp||heard===("و"+exp)||heard===("ف"+exp)||heard===exp+"ا"||exp===heard+"ا")return tol>=1;
   const L=Math.max(heard.length,exp.length);
@@ -753,7 +775,10 @@ $("tabs").addEventListener("click",e=>{
 /* =================================================================== */
 const R={words:[],aligner:null,rec:null,s:1,from:1,to:7,tj:{},ayT:{},recs:[]};
 const TJ_LEGEND=[["ghunna","Ghunna · idgham · iqlab"],["ikhfa","Ikhfa"],["izhar","Izhar"],["qalqala","Qalqala"],["silent","Lettre non prononcée / fondue"],["madd2","Madd 2 temps (2-4-6 à l'arrêt)"],["madd4","Madd 4-5 temps"],["madd6","Madd 6 temps"]];
-function renderLegend(){$("r-legend").innerHTML=$("r-tj").checked?TJ_LEGEND.map(([c,l])=>`<span><i style="background:var(--tj-${c})"></i>${l}</span>`).join(""):""}
+function renderLegend(){
+  $("r-tj").disabled=RIWAYA!=="hafs";
+  if(RIWAYA!=="hafs"){$("r-legend").innerHTML='<span>Couleurs du tajwid : disponibles en Hafs uniquement pour l\'instant.</span>';return}
+  $("r-legend").innerHTML=$("r-tj").checked?TJ_LEGEND.map(([c,l])=>`<span><i style="background:var(--tj-${c})"></i>${l}</span>`).join(""):""}
 $("r-tj").onchange=()=>{renderAllWords();renderLegend()};
 
 /* --- enregistrement de la voix (pour réécouter chaque ayah) --- */
@@ -786,7 +811,7 @@ async function playSheikh(s,a){
   stopClips();const tpl=store.get("tpl","");
   if(tpl){refAudio._en=null;refAudio.src=tpl.replace(/\{S3\}/g,pad3(s)).replace(/\{A3\}/g,pad3(a)).replace(/\{s\}/g,s).replace(/\{a\}/g,a);refAudio._src=null;await refAudio.play();return""}
   const cur=curMoshaf();const m=cur&&cur.readId?cur:L.moshafs.find(x=>x.readId);
-  if(!m)return"Pas de minutage par ayah disponible pour le Cheikh Soufi : utilise l'onglet Écouter (sourate entière).";
+  if(!m)return"Pas de minutage par ayah pour ce récitateur : utilise l'onglet Écouter (sourate entière).";
   const tm=(await getTiming(m.readId,s))[a];if(!tm)return"Minutage introuvable pour cette ayah.";
   const url=m.server.replace(/\/?$/,"/")+pad3(s)+".mp3";refAudio._en=tm.en;
   const go=()=>{refAudio.currentTime=tm.st;refAudio.play().catch(()=>{})};
@@ -819,14 +844,14 @@ async function loadRecite(opts){
   const s=+$("r-surah").value;const[f,t]=clampRange(s,$("r-from").value,$("r-to").value);
   $("r-from").value=f;$("r-to").value=t;store.set("r-s",s);store.set("r-f",f);store.set("r-t",t);
   Object.assign(R,{s,from:f,to:t});
-  $("r-sumtxt").innerHTML=`<b>${esc(NAMES[s-1])}</b> · ayah${f===t?" "+f:"s "+f+"–"+t}`;
+  $("r-sumtxt").innerHTML=`<b>${esc(NAMES[s-1])}</b> · ayah${f===t?" "+f:"s "+f+"–"+t} · ${RIW_NAME[RIWAYA]}`;
   $("r-text").innerHTML='<span class="muted" style="font-family:var(--f-ui);font-size:15px">Chargement du texte…</span>';
   $("r-result").hidden=true;$("r-tjcard").hidden=true;$("r-alert").hidden=true;if(!keepMic)$("r-live").textContent="";
   R.tj={};R.ayT={};R.recs=[];
   let ay;try{ay=await getSurah(s)}catch(e){$("r-text").innerHTML='<span class="alert" style="font-family:var(--f-ui);font-size:14px">Impossible de charger le texte (connexion internet requise la première fois).</span>';return}
   R.words=[];R.ayahEnds=[];
   for(let a=f;a<=Math.min(t,ay.length);a++){
-    const toks=tokenize(ay[a-1]),an=TJ.analyse(ay[a-1],s,a);R.tj[a]=an;const okU=an.toks.length===toks.length;
+    const toks=tokenize(ay[a-1]),an=RIWAYA==="hafs"?TJ.analyse(ay[a-1],s,a):{words:null,toks:[],rules:[]};R.tj[a]=an;const okU=an.toks.length===toks.length;
     toks.forEach((w,k)=>R.words.push({...w,s,a,state:"hid",u:okU?an.words[k]:null}));R.ayahEnds.push({idx:R.words.length-1,a});
   }
   const tol=+$("r-tol").value;
@@ -898,7 +923,10 @@ function positionsLike(h,tol){const out=[],L=h.length;for(const v of QIDX.vocab)
 function loadQIDX(){
   if(QIDX.ready)return Promise.resolve();
   if(QIDX.loading)return QIDX.loading;
+  const riw=RIWAYA;
   QIDX.loading=(async()=>{
+    if(riw==="qalun"){const d=await loadQalun();if(riw!==RIWAYA)return;
+      buildQIDX(d.surahs.map(su=>su.map(t=>tokenize(t).map(x=>x.n).join(" "))));return}
     let idx=store.get("qidx1",null);
     if(!(Array.isArray(idx)&&idx.length===114)){
       const r=await fetch("https://api.alquran.cloud/v1/quran/quran-simple");if(!r.ok)throw new Error("HTTP "+r.status);
@@ -906,7 +934,7 @@ function loadQIDX(){
       idx=j.data.surahs.map((su,si)=>su.ayahs.map((a,ai)=>{let t=a.text;if(ai===0&&si!==0&&si!==8)t=stripBasmala(t);return tokenize(t).map(x=>x.n).join(" ")}));
       store.set("qidx1",idx);
     }
-    buildQIDX(idx);
+    if(riw===RIWAYA)buildQIDX(idx);
   })();
   QIDX.loading.catch(()=>{QIDX.loading=null});
   return QIDX.loading;
@@ -969,7 +997,7 @@ async function trySearch(){
       // à égalité : on préfère la sourate choisie, puis ce qui est marqué comme maîtrisé
       let pick=best;
       if(second&&best.sc-second.sc<1){const pref=found.filter(f=>f.sc===best.sc);pick=pref.find(f=>f.s===R.s)||pref.find(f=>mastered.some(m=>m.s===f.s&&f.a>=m.from&&f.a<=m.to))||best}
-      if(pick.s===1&&pick.a===2&&pick.wi===0&&hl2.lead)pick={...pick,a:1};
+      if(RIWAYA==="hafs"&&pick.s===1&&pick.a===2&&pick.wi===0&&hl2.lead)pick={...pick,a:1};
       await switchToFound(pick,found.filter(f=>f!==pick&&f.sc>=pick.sc-1).slice(0,3),R.heard.slice(hl2[0].k));
     }else if(hn2.length>=14){
       R.searching=false;$("r-found").hidden=false;$("r-found").textContent="Je n'ai pas reconnu le passage : je corrige sur la sourate choisie.";R.aligner.feed(R.heard);
@@ -1027,9 +1055,9 @@ function buildTajwidCard(all){
     const an=R.tj[a];if(!an)continue;const seen=new Set(),chips=[];
     an.rules.forEach(r=>{const k=r.k+"|"+r.w;if(!seen.has(k)){seen.add(k);chips.push(r)}});
     const div=document.createElement("div");div.className="tjay";
-    div.innerHTML=`<div class="status" style="justify-content:space-between"><b>Ayah ${a}</b><div class="status"><button class="btn ghost" data-own="${a}">▶ Ma récitation</button><button class="btn ghost" data-ref="${a}">▶ Cheikh Soufi</button><button class="btn ghost" data-stop="1">■</button></div></div>
-      <div class="txt">${an.words.map(u=>TJ.wordHTML(u)).join(" ")} <span class="num">﴿${toAr(a)}﴾</span></div>
-      <div class="chips">${chips.length?chips.map(r=>{const d=TJ.RULES[r.k];return`<button class="chip" data-k="${r.k}" data-a="${a}"><i style="background:var(--tj-${d.c})"></i>${d.fr} · <span class="ar">${esc(an.toks[r.w])}</span></button>`}).join(""):'<span class="muted">Pas de règle particulière détectée.</span>'}</div>
+    div.innerHTML=`<div class="status" style="justify-content:space-between"><b>Ayah ${a}</b><div class="status"><button class="btn ghost" data-own="${a}">▶ Ma récitation</button><button class="btn ghost" data-ref="${a}">▶ ${esc(refName())}</button><button class="btn ghost" data-stop="1">■</button></div></div>
+      <div class="txt">${an.words?an.words.map(u=>TJ.wordHTML(u)).join(" "):esc(R.words.filter(w=>w.a===a).map(w=>w.disp).join(" "))} <span class="num">﴿${toAr(a)}﴾</span></div>
+      <div class="chips">${chips.length?chips.map(r=>{const d=TJ.RULES[r.k];return`<button class="chip" data-k="${r.k}" data-a="${a}"><i style="background:var(--tj-${d.c})"></i>${d.fr} · <span class="ar">${esc(an.toks[r.w])}</span></button>`}).join(""):(RIWAYA==="hafs"?'<span class="muted">Pas de règle particulière détectée.</span>':'<span class="muted">Détection des règles : Hafs uniquement pour l\'instant. Compare à l\'oreille avec le récitateur.</span>')}</div>
       <p class="muted" id="tjmsg${a}"></p>`;
     list.appendChild(div);
   }
@@ -1203,27 +1231,56 @@ $("l-tplsave").onclick=()=>{store.set("tpl",$("l-tpl").value.trim());updateSrcIn
 $("l-rate").onchange=()=>{audio.playbackRate=+$("l-rate").value};
 
 const RIWAYA_FR=t=>/حفص/.test(t)?"Hafs":/السوسي/.test(t)?"Soussi":/خلف/.test(t)?"Khalaf":/ورش/.test(t)?"Warsh":/قالون/.test(t)?"Qaloun":/الدوري/.test(t)?"Douri":t;
+const RECITER_FR={"عبدالرشيد صوفي":"Abderrachid Soufi","محمود خليل الحصري":"Mahmoud Khalil Al-Husary","علي بن عبدالرحمن الحذيفي":"Ali Al-Hudhaify","الدوكالي محمد العالم":"Al-Dokali Mohamed Al-Alem"};
+const recName=n=>RECITER_FR[(n||"").trim()]||(n||"").trim();
+function refName(){const m=curMoshaf();return m?m.short:"Récitateur"}
+let MP3Q=null;
+async function mp3qData(){
+  if(MP3Q)return MP3Q;
+  const [reads,recs]=await Promise.all([
+    fetch("https://mp3quran.net/api/v3/ayat_timing/reads").then(r=>r.json()).catch(()=>[]),
+    fetch("https://mp3quran.net/api/v3/reciters?language=ar").then(r=>r.json()).catch(()=>({}))]);
+  MP3Q={reads:Array.isArray(reads)?reads:(reads.reads||[]),recs:recs.reciters||[]};
+  if(!MP3Q.reads.length&&!MP3Q.recs.length){MP3Q=null;return{reads:[],recs:[]}}
+  return MP3Q;
+}
+async function findReciters(){if(RIWAYA==="qalun")return findQalun();return findSufi()}
+async function findQalun(){
+  const {reads,recs}=await mp3qData();if(RIWAYA!=="qalun")return;
+  const found=[],same=(a,b)=>a&&b&&a.replace(/\/$/,"")===b.replace(/\/$/,"");
+  reads.filter(x=>/قالون/.test(x.rewaya||"")).forEach(x=>found.push({short:recName(x.name),label:recName(x.name)+" (ayah par ayah)",server:x.folder_url,readId:x.id,list:null}));
+  recs.forEach(rc=>(rc.moshaf||[]).forEach(m=>{if(!/قالون/.test(m.name)||+m.surah_total<114||found.some(f=>same(f.server,m.server)))return;
+    found.push({short:recName(rc.name),label:recName(rc.name)+" (sourate entière)",server:m.server,readId:null,list:(m.surah_list||"").split(",").map(Number)})}));
+  const order=["Mahmoud Khalil Al-Husary","Ali Al-Hudhaify","Al-Dokali Mohamed Al-Alem"];
+  found.sort((a,b)=>(b.readId?1:0)-(a.readId?1:0)||((order.indexOf(a.short)+1||99)-(order.indexOf(b.short)+1||99)));
+  fillReciters(found);
+}
+function fillReciters(found){
+  L.moshafs=found;
+  const sel=$("l-moshaf");
+  sel.innerHTML=found.length?found.map((m,i)=>`<option value="${i}">${esc(m.label)}</option>`).join(""):'<option value="-1">Serveur introuvable</option>';
+  const saved=store.get("moshaf_"+RIWAYA,0);if(saved<found.length)sel.value=saved;
+  updateSrcInfo();
+}
 async function findSufi(){
   const found=[];
   // 1. lectures disposant d'un minutage par ayah
   try{const r=await fetch("https://mp3quran.net/api/v3/ayat_timing/reads");const j=await r.json();
-    (Array.isArray(j)?j:j.reads||[]).forEach(x=>{const nm=(x.name||"")+" "+(x.folder_url||"");if(/صوفي|soufi|sufi/i.test(nm))found.push({label:RIWAYA_FR(x.rewaya||x.name||"Soufi")+" (ayah par ayah)",server:x.folder_url,readId:x.id,list:null})});}catch(e){}
+    (Array.isArray(j)?j:j.reads||[]).forEach(x=>{const nm=(x.name||"")+" "+(x.folder_url||"");if(/صوفي|soufi|sufi/i.test(nm))found.push({short:"Cheikh Soufi",label:"Abderrachid Soufi · "+RIWAYA_FR(x.rewaya||x.name||"")+" (ayah par ayah)",server:x.folder_url,readId:x.id,list:null})});}catch(e){}
   // 2. tous les moshafs du récitateur
   try{const r=await fetch("https://mp3quran.net/api/v3/reciters?language=ar");const j=await r.json();
     (j.reciters||[]).filter(x=>/صوفي/.test(x.name)).forEach(rc=>(rc.moshaf||[]).forEach(m=>{
       if(found.some(f=>f.server&&m.server&&f.server.replace(/\/$/,"")===m.server.replace(/\/$/,"")))return;
-      found.push({label:RIWAYA_FR(m.name)+" (sourate entière)",server:m.server,readId:null,list:(m.surah_list||"").split(",").map(Number)})}));}catch(e){}
+      found.push({short:"Cheikh Soufi",label:"Abderrachid Soufi · "+RIWAYA_FR(m.name)+" (sourate entière)",server:m.server,readId:null,list:(m.surah_list||"").split(",").map(Number)})}));}catch(e){}
   found.sort((x,y)=>(/Hafs/.test(y.label)?1:0)-(/Hafs/.test(x.label)?1:0)||(y.readId?1:0)-(x.readId?1:0));
-  L.moshafs=found;
-  const sel=$("l-moshaf");
-  sel.innerHTML=found.length?found.map((m,i)=>`<option value="${i}">${esc(m.label)}</option>`).join(""):'<option value="-1">Serveur introuvable</option>';
-  const saved=store.get("moshaf",0);if(saved<found.length)sel.value=saved;
-  updateSrcInfo();
+  if(RIWAYA!=="hafs")return;
+  fillReciters(found);
 }
-$("l-moshaf").onchange=()=>{store.set("moshaf",+$("l-moshaf").value);updateSrcInfo()};
+$("l-moshaf").onchange=()=>{store.set("moshaf_"+RIWAYA,+$("l-moshaf").value);updateSrcInfo()};
 function curMoshaf(){return L.moshafs[+$("l-moshaf").value]||null}
 function updateSrcInfo(){
   const tpl=store.get("tpl","");const m=curMoshaf();
+  $("l-title").textContent="Écoute en boucle — "+(m?(m.short==="Cheikh Soufi"?"Cheikh Abderrachid Soufi":m.short):"…")+" · "+RIW_NAME[RIWAYA];
   $("l-src").textContent=tpl?"Source : modèle d'URL personnalisé (une piste par ayah, boucle précise).":
     m?(m.readId?"Source : mp3quran.net avec minutage par ayah — la boucle suit exactement les ayahs choisies.":"Source : mp3quran.net, sourate entière (pas de minutage par ayah pour cette riwaya : la boucle porte sur toute la sourate)."):
     "Le serveur audio n'a pas répondu. Vérifie ta connexion, ou renseigne une source personnalisée ci-dessous.";
@@ -1245,7 +1302,7 @@ function playSegment(src,st,en,tok){
     if(audio.dataset.src!==src){audio.dataset.src=src;audio.src=src;audio.addEventListener("loadedmetadata",go,{once:true});audio.load()}else go();
   });
 }
-async function showNow(s,a){try{const ay=await getSurah(s);$("l-now").innerHTML=a?`${TJ.analyse(ay[a-1],s,a).words.map(TJ.wordHTML).join(" ")} <span class="num">﴿${toAr(a)}﴾</span>`:`<span style="font-family:var(--f-head);font-size:20px">${NAMES[s-1]}</span>`}catch(e){}}
+async function showNow(s,a){try{const ay=await getSurah(s);$("l-now").innerHTML=a?`${RIWAYA==="hafs"?TJ.analyse(ay[a-1],s,a).words.map(TJ.wordHTML).join(" "):esc(ay[a-1])} <span class="num">﴿${toAr(a)}﴾</span>`:`<span style="font-family:var(--f-head);font-size:20px">${NAMES[s-1]}</span>`}catch(e){}}
 $("l-play").onclick=async()=>{
   const tok=++L.token;L.playing=true;
   const s=+$("l-surah").value;const[f,t]=clampRange(s,$("l-from").value,$("l-to").value);$("l-from").value=f;$("l-to").value=t;store.set("l-s",s);
@@ -1281,7 +1338,22 @@ $("l-stop").onclick=()=>{L.token++;audio.pause();$("l-info").textContent="Arrêt
 
 /* ---------------- Démarrage ---------------- */
 const h=(location.hash||"").slice(1);if(["test","listen","hifz"].includes(h))document.querySelector(`#tabs [data-v="${h}"]`).click();
-renderLegend();loadRecite();renderHifz();findSufi();
+/* ---------------- Riwaya : Hafs ou Qaloun ---------------- */
+function setRiwaya(r){
+  if(r===RIWAYA)return;
+  RIWAYA=r;store.set("riwaya",r);COUNTS=r==="qalun"?COUNTS_QALUN:COUNTS_HAFS;
+  document.documentElement.classList.toggle("riw-qalun",r==="qalun");
+  for(const k in memText)delete memText[k];
+  Object.assign(QIDX,{ready:false,loading:null});
+  document.querySelectorAll(".riw-sel").forEach(x=>x.value=r);
+  // numéros d'ayahs : on reste dans les limites de la nouvelle numérotation
+  for(const [sv,fv,tv] of [["r-surah","r-from","r-to"],["l-surah","l-from","l-to"],["h-surah","h-from","h-to"]]){
+    const c=COUNTS[$(sv).value-1];$(fv).max=c;$(tv).max=c;if(+$(tv).value>c)$(tv).value=c;if(+$(fv).value>c)$(fv).value=1;}
+  $("l-stop").click();L.timings={};
+  renderLegend();loadRecite();renderHifz();findReciters();
+}
+document.querySelectorAll(".riw-sel").forEach(x=>{x.value=RIWAYA;x.onchange=()=>setRiwaya(x.value)});
+renderLegend();loadRecite();renderHifz();findReciters();
 
 /* écran toujours allumé (Screen Wake Lock) : repris automatiquement quand on revient dans l'application */
 const AWAKE={lock:null};

@@ -10,3 +10,7 @@ Texte : api.alquran.cloud (riwaya Hafs). Progression enregistrée dans le naviga
 
 ## Installer sur téléphone
 Ouvre l'adresse du site dans Chrome (Android) ou Safari (iPhone), puis « Installer l'application » / « Ajouter à l'écran d'accueil ».
+
+## Riwayat
+- **Hafs ʿan ʿĀṣim** : texte de [api.alquran.cloud](https://alquran.cloud) (Tanzil), audio de Cheikh Abderrachid Soufi (mp3quran.net).
+- **Qaloun ʿan Nāfiʿ** : texte et police du Complexe du Roi Fahd (KFGQPC, *UthmanicQaloun v3.0*), via le jeu de données [quran-ws/quran-text](https://github.com/quran-ws/quran-text) (CC BY 4.0) ; numérotation médinoise (6214 ayahs). Audio : Al-Husary, Al-Hudhaify, Al-Dokali et d'autres (mp3quran.net).
