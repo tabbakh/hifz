@@ -40,6 +40,10 @@ body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--f-ui);
   padding:env(safe-area-inset-top,0) max(16px,env(safe-area-inset-right,0px)) 40px max(16px,env(safe-area-inset-left,0px))}
 .wrap{max-width:860px;margin:0 auto}
 header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 0 10px;flex-wrap:wrap}
+.riw-switch{display:inline-flex;border:1px solid var(--accent);border-radius:99px;overflow:hidden}
+.riw-switch button{border:0;background:transparent;color:var(--accent);font:600 13px var(--f-ui);padding:7px 14px;cursor:pointer}
+.riw-switch button.on{background:var(--accent);color:var(--surface)}
+.brand{flex:1;justify-content:space-between;align-items:center!important;flex-wrap:wrap}
 .brand{display:flex;align-items:baseline;gap:10px}
 .brand h1{font:700 26px/1 var(--f-head);margin:0;color:var(--accent)}
 .brand span{font-family:var(--f-ar);font-size:24px;color:var(--brass)}
@@ -149,7 +153,8 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
 <body>
 <div class="wrap">
 <header>
-  <div class="brand"><h1>Hifz</h1><span>مراجعة القرآن</span></div>
+  <div class="brand"><div style="display:flex;align-items:baseline;gap:10px"><h1>Hifz</h1><span>مراجعة القرآن</span></div>
+    <div class="riw-switch" role="group" aria-label="Riwaya"><button data-riw="hafs">Hafs</button><button data-riw="qalun">Qaloun</button></div></div>
   <nav id="tabs">
     <button data-v="recite" class="on">Réciter</button>
     <button data-v="test">Test</button>
@@ -1345,7 +1350,7 @@ function setRiwaya(r){
   document.documentElement.classList.toggle("riw-qalun",r==="qalun");
   for(const k in memText)delete memText[k];
   Object.assign(QIDX,{ready:false,loading:null});
-  document.querySelectorAll(".riw-sel").forEach(x=>x.value=r);
+  document.querySelectorAll(".riw-sel").forEach(x=>x.value=r);syncRiwSwitch();
   // numéros d'ayahs : on reste dans les limites de la nouvelle numérotation
   for(const [sv,fv,tv] of [["r-surah","r-from","r-to"],["l-surah","l-from","l-to"],["h-surah","h-from","h-to"]]){
     const c=COUNTS[$(sv).value-1];$(fv).max=c;$(tv).max=c;if(+$(tv).value>c)$(tv).value=c;if(+$(fv).value>c)$(fv).value=1;}
@@ -1353,6 +1358,9 @@ function setRiwaya(r){
   renderLegend();loadRecite();renderHifz();findReciters();
 }
 document.querySelectorAll(".riw-sel").forEach(x=>{x.value=RIWAYA;x.onchange=()=>setRiwaya(x.value)});
+function syncRiwSwitch(){document.querySelectorAll(".riw-switch button").forEach(b=>{const on=b.dataset.riw===RIWAYA;b.classList.toggle("on",on);b.setAttribute("aria-pressed",on)})}
+document.querySelectorAll(".riw-switch button").forEach(b=>b.onclick=()=>setRiwaya(b.dataset.riw));
+syncRiwSwitch();
 renderLegend();loadRecite();renderHifz();findReciters();
 
 /* écran toujours allumé (Screen Wake Lock) : repris automatiquement quand on revient dans l'application */
