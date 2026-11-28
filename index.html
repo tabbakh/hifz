@@ -19,7 +19,7 @@
   --bg:#f3f4ef; --surface:#ffffff; --ink:#18241f; --muted:#5d6b64; --line:#dde2da;
   --accent:#0f5e4a; --accent-soft:#e1efe9; --brass:#a97a26;
   --ok:#1d7a46; --ok-soft:#dcf1e3; --err:#b3261e; --err-soft:#fbe1de; --warn:#a15c00; --warn-soft:#fdecd2;
-  --tj-ghunna:#1f8a3b; --tj-ikhfa:#0d7d8c; --tj-silent:#9aa39e; --tj-qalqala:#2457c5; --tj-madd2:#c77700; --tj-madd4:#d12f6a; --tj-madd6:#8e1b1b; --tj-izhar:#7a4fc4;
+  --tj-ghunna:#1f8a3b; --tj-ikhfa:#0d7d8c; --tj-silent:#9aa39e; --tj-qalqala:#2457c5; --tj-madd2:#c77700; --tj-madd4:#d12f6a; --tj-madd6:#8e1b1b; --tj-izhar:#7a4fc4; --tj-special:#9a5b13;
   --f-ar:"Amiri Quran","Amiri","Scheherazade New","Traditional Arabic",serif;
   --f-ui:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
   --f-head:"Reem Kufi","Inter",system-ui,sans-serif;
@@ -29,7 +29,7 @@
   --bg:#0f1513; --surface:#171f1c; --ink:#e8eee9; --muted:#9aa9a1; --line:#2a3530;
   --accent:#5cc3a3; --accent-soft:#1b302a; --brass:#d8ae5c;
   --ok:#5fd394; --ok-soft:#173326; --err:#ff8a80; --err-soft:#3a1b19; --warn:#f0b35a; --warn-soft:#352816;
-  --tj-ghunna:#57d27a; --tj-ikhfa:#3fc7d6; --tj-silent:#77817c; --tj-qalqala:#7fa6ff; --tj-madd2:#ffb547; --tj-madd4:#ff7aa8; --tj-madd6:#ff6b6b; --tj-izhar:#b99bff;
+  --tj-ghunna:#57d27a; --tj-ikhfa:#3fc7d6; --tj-silent:#77817c; --tj-qalqala:#7fa6ff; --tj-madd2:#ffb547; --tj-madd4:#ff7aa8; --tj-madd6:#ff6b6b; --tj-izhar:#b99bff; --tj-special:#e0a45a;
   color-scheme:dark;}}
 @font-face{font-family:"KFGQPC Qaloun";src:url("data/fonts/UthmanicQaloun-v-3.0.ttf") format("truetype");font-display:swap}
 :root.riw-qalun{--f-ar:"KFGQPC Qaloun","Amiri Quran","Amiri",serif}
@@ -116,7 +116,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 details summary{cursor:pointer;font-weight:600;color:var(--accent)}
 .flash{animation:fl .5s}
 @keyframes fl{0%{box-shadow:0 0 0 0 var(--err)}100%{box-shadow:0 0 0 10px transparent}}
-.tj-ghunna{color:var(--tj-ghunna)}.tj-ikhfa{color:var(--tj-ikhfa)}.tj-silent{color:var(--tj-silent)}.tj-qalqala{color:var(--tj-qalqala)}.tj-madd2{color:var(--tj-madd2)}.tj-madd4{color:var(--tj-madd4)}.tj-madd6{color:var(--tj-madd6)}.tj-izhar{color:var(--tj-izhar)}
+.tj-ghunna{color:var(--tj-ghunna)}.tj-ikhfa{color:var(--tj-ikhfa)}.tj-silent{color:var(--tj-silent)}.tj-qalqala{color:var(--tj-qalqala)}.tj-madd2{color:var(--tj-madd2)}.tj-madd4{color:var(--tj-madd4)}.tj-madd6{color:var(--tj-madd6)}.tj-izhar{color:var(--tj-izhar)}.tj-special{color:var(--tj-special);text-decoration:underline dotted;text-underline-offset:6px}
 .tjon .w{color:var(--ink)}
 .tjon .w.ok{background:var(--ok-soft)}
 .tjon .w.hid,.tjon .w.hid span{color:transparent}
@@ -631,9 +631,14 @@ function Aligner(words,tol,hooks){
 
 /* ---------------- Moteur de tajwid (riwaya Hafs, texte « simple » avec harakat) ---------------- */
 const TJ=(()=>{
-  const HARAKA=/[ً-ِ]/, TANWIN=/[ً-ٍ]/, SHADDA="ّ", SUKUN="ْ";
+  /* Chaque lettre devient une « unité » : ch + m = texte d'origine (affiché tel quel),
+     b + k = lettre et signes ramenés à une forme commune pour appliquer les règles
+     (le texte KFGQPC de Qaloun utilise des alifs, des yā' et des tanwīn qui lui sont propres). */
+  const HARAKA=/[ً-ِ]/, TANWIN=/[ً-ٍ]/, SHADDA="ّ", SUKUN="ْ", MADDAH="ٓ";
   const FATHA="َ",DAMMA="ُ",KASRA="ِ";
-  const isLetter=c=>/[ء-يٱ]/.test(c);
+  const LETTER=/[ء-يٱࡰ-ࢂࢇۑےـ]/;
+  const isLetter=c=>LETTER.test(c);
+  const isBase=c=>/[ء-يٱ]/.test(c);
   const HAMZA="ءأإؤئآ";
   const RULES={
     izhar:{fr:"Izhar",ar:"إظهار",d:"Nûn sâkin / tanwîn prononcé clairement, sans ghunna",c:"izhar"},
@@ -655,32 +660,61 @@ const TJ=(()=>{
     arid:{fr:"Madd 'arid li-s-sukûn",ar:"مد عارض للسكون",d:"Madd avant la dernière lettre quand on s'arrête : 2, 4 ou 6 temps",c:"madd2"},
     lin:{fr:"Madd lîn",ar:"مد لين",d:"و / ي sâkin après fatha, à l'arrêt : 2, 4 ou 6 temps",c:"madd2"},
     badal:{fr:"Madd badal",ar:"مد بدل",d:"Hamza suivie d'une lettre de madd : 2 temps",c:"madd2"},
+    silah:{fr:"Silah (hâ du pronom)",ar:"صلة هاء الكناية",d:"Le hâ du pronom est prolongé par un wâw ou un yâ' : 2 temps (rien à l'arrêt ni devant une lettre sâkin)",c:"madd2"},
+    silahK:{fr:"Silah kubra",ar:"صلة كبرى",d:"Silah du hâ du pronom devant une hamza : se prolonge comme le madd munfasil",c:"madd4"},
+    qtashil:{fr:"Hamza propre à Qaloun",ar:"تسهيل أو إبدال",d:"Hamza adoucie (tashil) ou changée (ibdal) selon Qaloun : écoute le récitateur pour la prononciation exacte",c:"special"},
   };
+  // durées propres à Qaloun ʿan Nāfiʿ (voie de la Shāṭibiyya)
+  const QALUN={
+    munfasil:{d:"Lettre de madd en fin de mot, hamza au début du mot suivant : 2 temps (qasr) ou 4 temps (tawassut) selon la voie suivie, toujours la même dans une récitation"},
+    muttasil:{d:"Lettre de madd suivie d'une hamza dans le même mot : 4 temps (ou 5), obligatoire"},
+    silahK:{d:"Silah du hâ du pronom devant une hamza : même durée que le madd munfasil (2 ou 4 temps)"},
+  };
+  function R(k,riw){const base=RULES[k];return(riw||(typeof RIWAYA!=="undefined"?RIWAYA:"hafs"))==="qalun"&&QALUN[k]?{...base,...QALUN[k]}:base}
   // exceptions de Hafs (sakt) : pas d'idgham
   const SAKT={"75:27":1,"83:14":1};
   const SUN="تثدذرزسشصضطظلن";
   const MITHL={"دت":1,"تد":1,"تط":1,"طت":1,"ذظ":1,"ثذ":1,"بم":1,"لر":1,"قك":1};
+  function baseOf(ch){
+    const c=ch.codePointAt(0);
+    if(c===0x0870||c===0x0872||c===0x0874)return"ٱ";          // alif de liaison (KFGQPC)
+    if(c>=0x0875&&c<=0x0882)return"ء";                        // alif à point : hamza adoucie / changée
+    if(c===0x0887)return"ء";                                  // point de base : hamza adoucie
+    if(c===0x06D1||c===0x06D2)return"ي";                      // yā'
+    return ch;
+  }
   function units(word){
-    const u=[];for(const ch of word){if(isLetter(ch))u.push({ch,m:""});else if(u.length)u[u.length-1].m+=ch}
+    const u=[];
+    for(const ch of word){
+      if(isLetter(ch)){const b=baseOf(ch);u.push({ch,m:"",b,k:"",q:b==="ء"&&!isBase(ch)})}
+      else if(u.length){const x=u[u.length-1];x.m+=ch;
+        if(ch==="ࣰ")x.k+="ً";else if(ch==="ࣱ")x.k+="ٌ";else if(ch==="ࣲ")x.k+="ٍ";
+        else if(ch==="ٔ"||ch==="ٕ")x.b="ء";                // hamza posée sur un support
+        else if(/[ً-ٰٓۥۦ]/.test(ch))x.k+=ch}
+    }
     return u;
   }
-  const hasVowel=u=>HARAKA.test(u.m)||u.m.includes(SHADDA);
-  const sakin=u=>u.m.includes(SUKUN)||(!hasVowel(u)&&!u.m.includes("ٰ"));
-  /* analyse(text,s,a) -> {words:[[unit]], rules:[{k,w,ids:[[w,i]]}]} */
-  function analyse(text,s,a){
+  const hasVowel=u=>HARAKA.test(u.k)||u.k.includes(SHADDA);
+  // alif muet (alif après le wâw du pluriel, etc.) : le texte KFGQPC lui met un sukûn, il ne se prononce pas
+  const mute=u=>!!u&&(u.b==="ا"||u.b==="ى")&&u.k.includes(SUKUN)&&!HARAKA.test(u.k);
+  const sakin=u=>u.k.includes(SUKUN)||(!hasVowel(u)&&!u.k.includes("ٰ"));
+  /* analyse(text,s,a,riw) -> {words:[[unit]], toks, rules:[{k,w,ids:[[w,i]]}]} */
+  function analyse(text,s,a,riw){
+    riw=riw||(typeof RIWAYA!=="undefined"?RIWAYA:"hafs");const hafs=riw==="hafs";
     const toks=text.split(/\s+/).filter(t=>/[ء-يٱ]/.test(t));
     const W=toks.map(units);const rules=[];
     const add=(k,ids)=>{rules.push({k,w:ids[0][0],ids});ids.forEach(([w,i])=>{const u=W[w][i];if(u&&!u.r)u.r=k})};
     const lastW=W.length-1;
-    const noHaraka=w=>!W[w].some(u=>hasVowel(u)||u.m.includes(SUKUN));
+    const noHaraka=w=>!W[w].some(u=>hasVowel(u)||u.k.includes(SUKUN));
     // lettre suivante prononcée (saute l'alif muet après tanwîn fath et le ى muet)
     function next(w,i){
       let ww=w,ii=i+1;
       while(ww<W.length){
         if(ii>=W[ww].length){ww++;ii=0;continue}
         const u=W[ww][ii];
-        if((u.ch==="ا"||u.ch==="ى")&&!u.m&&ii>0&&TANWIN.test(W[ww][ii-1].m)){ii++;continue}
-        return{w:ww,i:ii,u,cross:ww!==w,wasl:ww!==w&&ii===0&&(u.ch==="ا"||u.ch==="ٱ")&&!hasVowel(u)};
+        if((u.b==="ا"||u.b==="ى")&&!u.k&&ii>0&&TANWIN.test(W[ww][ii-1].k)){ii++;continue}
+        if(mute(u)){ii++;continue}
+        return{w:ww,i:ii,u,cross:ww!==w,wasl:ww!==w&&ii===0&&(u.b==="ا"||u.b==="ٱ")&&!hasVowel(u)};
       }
       return null;
     }
@@ -688,65 +722,76 @@ const TJ=(()=>{
       if(noHaraka(w))continue; // lettres isolées (الم، يس، ن…)
       const U=W[w];
       // lâm shamsiyya
-      const st=(U[0]&&"وفبك".includes(U[0].ch)&&U[1]&&U[1].ch==="ا")?1:0;
-      if(U[st]&&(U[st].ch==="ا"||U[st].ch==="ٱ")&&U[st+1]&&U[st+1].ch==="ل"&&!hasVowel(U[st+1])&&U[st+2]&&SUN.includes(U[st+2].ch)&&U[st+2].m.includes(SHADDA)&&U[st+2].ch!=="ل")add("lam",[[w,st+1]]);
+      const st=(U[0]&&"وفبك".includes(U[0].b)&&U[1]&&U[1].b==="ا")?1:0;
+      if(U[st]&&(U[st].b==="ا"||U[st].b==="ٱ")&&U[st+1]&&U[st+1].b==="ل"&&!hasVowel(U[st+1])&&U[st+2]&&SUN.includes(U[st+2].b)&&U[st+2].k.includes(SHADDA)&&U[st+2].b!=="ل")add("lam",[[w,st+1]]);
       for(let i=0;i<U.length;i++){
         const u=U[i],n=next(w,i),atEnd=w===lastW&&i===U.length-1;
-        const tanwin=TANWIN.test(u.m);
+        const tanwin=TANWIN.test(u.k);
         // nûn sâkin et tanwîn
-        if(!atEnd&&n&&!n.wasl&&((u.ch==="ن"&&sakin(u)&&!u.m.includes(SHADDA))||tanwin)){
+        if(!atEnd&&n&&!n.wasl&&((u.b==="ن"&&sakin(u)&&!u.k.includes(SHADDA))||tanwin)){
           if(tanwin&&w===lastW){} // arrêt : pas de règle
           else{
-            const c=n.u.ch,ids=[[w,i],[n.w,n.i]];
+            const c=n.u.b,ids=[[w,i],[n.w,n.i]],sakt=hafs&&SAKT[s+":"+a];
             if("ءأإؤئآهعحغخ".includes(c))add("izhar",ids);
-            else if("ينمو".includes(c)){if(n.cross&&!SAKT[s+":"+a])add("idghamG",ids);else if(!n.cross)add("izhar",ids)}
-            else if("لر".includes(c)){if(!SAKT[s+":"+a])add("idghamN",ids)}
+            else if("ينمو".includes(c)){if(n.cross&&!sakt)add("idghamG",ids);else if(!n.cross)add("izhar",ids)}
+            else if("لر".includes(c)){if(!sakt)add("idghamN",ids)}
             else if(c==="ب")add("iqlab",ids);
-            else if(isLetter(c)&&c!=="ا"&&c!=="ى")add("ikhfa",ids);
+            else if(isBase(c)&&c!=="ا"&&c!=="ى"&&c!=="ٱ")add("ikhfa",ids);
           }
         }
         // mîm sâkin
-        if(u.ch==="م"&&sakin(u)&&!u.m.includes(SHADDA)&&n&&!n.wasl&&!atEnd){
-          if(n.u.ch==="ب")add("ikhfaS",[[w,i],[n.w,n.i]]);else if(n.u.ch==="م")add("idghamS",[[w,i],[n.w,n.i]]);
+        if(u.b==="م"&&sakin(u)&&!u.k.includes(SHADDA)&&n&&!n.wasl&&!atEnd){
+          if(n.u.b==="ب")add("ikhfaS",[[w,i],[n.w,n.i]]);else if(n.u.b==="م")add("idghamS",[[w,i],[n.w,n.i]]);
         }
         // ghunna mushaddada
-        if((u.ch==="ن"||u.ch==="م")&&u.m.includes(SHADDA))add("ghunna",[[w,i]]);
+        if((u.b==="ن"||u.b==="م")&&u.k.includes(SHADDA))add("ghunna",[[w,i]]);
         // qalqala
-        if("قطبجد".includes(u.ch)){
-          if(atEnd||(w===lastW&&i===U.length-1))add("qalqalaK",[[w,i]]);
-          else if(u.m.includes(SUKUN))add("qalqala",[[w,i]]);
+        if("قطبجد".includes(u.b)){
+          if(atEnd)add("qalqalaK",[[w,i]]);
+          else if(u.k.includes(SUKUN))add("qalqala",[[w,i]]);
         }
-        // idgham mutajanisayn / mutaqaribayn
-        if(u.m.includes(SUKUN)&&n&&!atEnd&&MITHL[u.ch+n.u.ch]&&(n.cross||u.ch==="ق")&&!SAKT[s+":"+a])add("mithl",[[w,i],[n.w,n.i]]);
+        // idgham mutajanisayn / mutaqaribayn (repéré pour Hafs seulement)
+        if(hafs&&u.k.includes(SUKUN)&&n&&!atEnd&&MITHL[u.b+n.u.b]&&(n.cross||u.b==="ق")&&!SAKT[s+":"+a])add("mithl",[[w,i],[n.w,n.i]]);
+        // hamza adoucie ou changée (signe du texte de Qaloun)
+        if(u.q)add("qtashil",[[w,i]]);
+        // silah du hâ du pronom (petit wâw / petit yâ')
+        if(u.b==="ه"&&/[ۥۦ]/.test(u.k)&&i===U.length-1&&!atEnd){
+          const n2=next(w,i);
+          if(n2&&n2.wasl){/* devant une lettre sâkin : pas de silah */}
+          else if(n2&&n2.i===0&&HAMZA.includes(n2.u.b))add("silahK",[[w,i]]);
+          else add("silah",[[w,i]]);
+        }
         // madd
         const prev=U[i-1];
         let madd=false;
-        const waslMid=u.ch==="ا"&&i===1&&"وفبكل".includes(U[0].ch)&&U[2]&&(U[2].ch==="ل"||U[2].m.includes(SUKUN)||U[2].m.includes(SHADDA));
+        const waslMid=u.b==="ا"&&i===1&&"وفبكل".includes(U[0].b)&&U[2]&&(U[2].b==="ل"||U[2].k.includes(SUKUN)||U[2].k.includes(SHADDA));
         if(waslMid){} // hamzat wasl après préfixe (وَالـ، فَاعْ…) : pas de madd
-        else if(u.m.includes("\u0670"))madd=true; // alif suscrit
-        else if(prev&&!u.m.replace(/[ۖ-ۭ]/g,"")){
-          if((u.ch==="ا"||u.ch==="ى")&&prev.m.includes(FATHA)&&!TANWIN.test(prev.m))madd=true;
-          else if(u.ch==="و"&&prev.m.includes(DAMMA))madd=true;
-          else if((u.ch==="ي"||u.ch==="ى")&&prev.m.includes(KASRA))madd=true;
+        else if(u.k.includes("ٰ"))madd=true; // alif suscrit
+        else if(prev&&!u.k.replace(MADDAH,"")){
+          if((u.b==="ا"||u.b==="ى")&&prev.k.includes(FATHA)&&!TANWIN.test(prev.k))madd=true;
+          else if(u.b==="و"&&prev.k.includes(DAMMA))madd=true;
+          else if((u.b==="ي"||u.b==="ى")&&prev.k.includes(KASRA))madd=true;
         }
         if(madd){
-          const ids=prev&&!u.m.includes("ٰ")?[[w,i-1],[w,i]]:[[w,i]];
-          const nx=U[i+1];
-          if(u.m.includes("ٓ"))add("lazim",ids);
-          else if(nx&&HAMZA.includes(nx.ch))add("muttasil",ids);
-          else if(nx&&(nx.m.includes(SHADDA)||(nx.m.includes(SUKUN))))add("lazim",ids);
+          const ids=prev&&!u.k.includes("ٰ")?[[w,i-1],[w,i]]:[[w,i]];
+          let nx=U[i+1];if(mute(nx))nx=U[i+2];
+          const lastPron=U.length-1-(mute(U[U.length-1])?1:0);
+          if(nx&&HAMZA.includes(nx.b))add("muttasil",ids);
+          else if(nx&&(nx.k.includes(SHADDA)||nx.k.includes(SUKUN)))add("lazim",ids);
           else if(!nx){ // fin de mot
             if(w===lastW)add("arid",ids);
             else{const n2=next(w,i);if(n2&&n2.wasl){/* madd élidé en liaison */}
-              else if(n2&&n2.i===0&&"أإءآ".includes(n2.u.ch))add("munfasil",ids);else add("madd2",ids)}
+              else if(n2&&n2.i===0&&HAMZA.includes(n2.u.b))add("munfasil",ids);
+              else if(u.k.includes(MADDAH))add("lazim",ids);else add("madd2",ids)}
           }
-          else if(w===lastW&&i+1===U.length-1)add("arid",ids);
-          else if(prev&&HAMZA.includes(prev.ch))add("badal",ids);
+          else if(w===lastW&&i+1===lastPron)add("arid",ids);
+          else if(u.k.includes(MADDAH))add("lazim",ids); // lettres isolées (أَلَٓمِّٓ…)
+          else if(prev&&HAMZA.includes(prev.b))add("badal",ids);
           else add("madd2",ids);
         }
         // madd lîn à l'arrêt
-        if(w===lastW&&i===U.length-2&&(u.ch==="و"||u.ch==="ي")&&u.m.includes(SUKUN)&&prev&&prev.m.includes(FATHA))add("lin",[[w,i-1],[w,i]]);
-        if(u.ch==="آ")add("badal",[[w,i]]);
+        if(w===lastW&&i===U.length-2&&(u.b==="و"||u.b==="ي")&&u.k.includes(SUKUN)&&prev&&prev.k.includes(FATHA))add("lin",[[w,i-1],[w,i]]);
+        if(u.b==="آ")add("badal",[[w,i]]);
       }
     }
     return{words:W,toks,rules};
@@ -754,7 +799,7 @@ const TJ=(()=>{
   function wordHTML(units){
     return units.map(u=>{const t=u.ch+u.m;return u.r?`<span class="tj-${RULES[u.r].c}">${t}</span>`:t}).join("");
   }
-  return{analyse,wordHTML,RULES};
+  return{analyse,wordHTML,RULES,R};
 })();
 
 /* ---------------- UI : sélecteurs ---------------- */
@@ -779,11 +824,11 @@ $("tabs").addEventListener("click",e=>{
 /* =========================== RÉCITER =============================== */
 /* =================================================================== */
 const R={words:[],aligner:null,rec:null,s:1,from:1,to:7,tj:{},ayT:{},recs:[]};
+const TJ_LEGEND_QALUN=[["special","Hamza adoucie ou changée (Qaloun)"]];
 const TJ_LEGEND=[["ghunna","Ghunna · idgham · iqlab"],["ikhfa","Ikhfa"],["izhar","Izhar"],["qalqala","Qalqala"],["silent","Lettre non prononcée / fondue"],["madd2","Madd 2 temps (2-4-6 à l'arrêt)"],["madd4","Madd 4-5 temps"],["madd6","Madd 6 temps"]];
 function renderLegend(){
-  $("r-tj").disabled=RIWAYA!=="hafs";
-  if(RIWAYA!=="hafs"){$("r-legend").innerHTML='<span>Couleurs du tajwid : disponibles en Hafs uniquement pour l\'instant.</span>';return}
-  $("r-legend").innerHTML=$("r-tj").checked?TJ_LEGEND.map(([c,l])=>`<span><i style="background:var(--tj-${c})"></i>${l}</span>`).join(""):""}
+  const items=RIWAYA==="qalun"?TJ_LEGEND.map(([c,l])=>c==="madd4"?[c,"Madd munfasil 2 ou 4 · muttasil 4-5"]:[c,l]).concat(TJ_LEGEND_QALUN):TJ_LEGEND;
+  $("r-legend").innerHTML=$("r-tj").checked?items.map(([c,l])=>`<span><i style="background:var(--tj-${c})"></i>${l}</span>`).join(""):""}
 $("r-tj").onchange=()=>{renderAllWords();renderLegend()};
 
 /* --- enregistrement de la voix (pour réécouter chaque ayah) --- */
@@ -856,7 +901,7 @@ async function loadRecite(opts){
   let ay;try{ay=await getSurah(s)}catch(e){$("r-text").innerHTML='<span class="alert" style="font-family:var(--f-ui);font-size:14px">Impossible de charger le texte (connexion internet requise la première fois).</span>';return}
   R.words=[];R.ayahEnds=[];
   for(let a=f;a<=Math.min(t,ay.length);a++){
-    const toks=tokenize(ay[a-1]),an=RIWAYA==="hafs"?TJ.analyse(ay[a-1],s,a):{words:null,toks:[],rules:[]};R.tj[a]=an;const okU=an.toks.length===toks.length;
+    const toks=tokenize(ay[a-1]),an=TJ.analyse(ay[a-1],s,a);R.tj[a]=an;const okU=an.toks.length===toks.length;
     toks.forEach((w,k)=>R.words.push({...w,s,a,state:"hid",u:okU?an.words[k]:null}));R.ayahEnds.push({idx:R.words.length-1,a});
   }
   const tol=+$("r-tol").value;
@@ -1062,7 +1107,7 @@ function buildTajwidCard(all){
     const div=document.createElement("div");div.className="tjay";
     div.innerHTML=`<div class="status" style="justify-content:space-between"><b>Ayah ${a}</b><div class="status"><button class="btn ghost" data-own="${a}">▶ Ma récitation</button><button class="btn ghost" data-ref="${a}">▶ ${esc(refName())}</button><button class="btn ghost" data-stop="1">■</button></div></div>
       <div class="txt">${an.words?an.words.map(u=>TJ.wordHTML(u)).join(" "):esc(R.words.filter(w=>w.a===a).map(w=>w.disp).join(" "))} <span class="num">﴿${toAr(a)}﴾</span></div>
-      <div class="chips">${chips.length?chips.map(r=>{const d=TJ.RULES[r.k];return`<button class="chip" data-k="${r.k}" data-a="${a}"><i style="background:var(--tj-${d.c})"></i>${d.fr} · <span class="ar">${esc(an.toks[r.w])}</span></button>`}).join(""):(RIWAYA==="hafs"?'<span class="muted">Pas de règle particulière détectée.</span>':'<span class="muted">Détection des règles : Hafs uniquement pour l\'instant. Compare à l\'oreille avec le récitateur.</span>')}</div>
+      <div class="chips">${chips.length?chips.map(r=>{const d=TJ.R(r.k);return`<button class="chip" data-k="${r.k}" data-a="${a}"><i style="background:var(--tj-${d.c})"></i>${d.fr} · <span class="ar">${esc(an.toks[r.w])}</span></button>`}).join(""):'<span class="muted">Pas de règle particulière détectée.</span>'}</div>
       <p class="muted" id="tjmsg${a}"></p>`;
     list.appendChild(div);
   }
@@ -1077,7 +1122,7 @@ $("r-tjlist").onclick=async e=>{
   if(b.dataset.stop){stopClips();return}
   if(b.dataset.own){$("tjmsg"+b.dataset.own).textContent=playOwn(+b.dataset.own);return}
   if(b.dataset.ref){const a=+b.dataset.ref;$("tjmsg"+a).textContent="Chargement…";let m="";try{m=await playSheikh(R.s,a)}catch(err){m="Audio du cheikh indisponible."}$("tjmsg"+a).textContent=m;return}
-  if(b.dataset.k){const k=b.dataset.k,d=TJ.RULES[k],bad=!b.classList.contains("bad");b.classList.toggle("bad",bad);
+  if(b.dataset.k){const k=b.dataset.k,d=TJ.R(k),bad=!b.classList.contains("bad");b.classList.toggle("bad",bad);
     tjWeak[k]=Math.max(0,(tjWeak[k]||0)+(bad?1:-1));store.set("tjweak",tjWeak);
     $("tjmsg"+b.dataset.a).innerHTML=`<b>${d.fr} (<span style="font-family:var(--f-ar)">${d.ar}</span>)</b> : ${d.d}.${bad?" Noté à revoir.":""}`;}
 };
@@ -1111,7 +1156,7 @@ function renderHifz(){
 }
 function renderTjWeak(){
   const w=Object.entries(tjWeak).filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
-  $("h-tjweak").innerHTML=w.length?w.map(([k,c])=>{const d=TJ.RULES[k];return`<li><span><b>${d.fr}</b> · ${d.d}</span><span><span class="ar">${d.ar}</span> · ${c}×</span></li>`}).join(""):'<li class="muted">Rien pour l\'instant. Après une récitation, touche les règles mal appliquées dans « Vérification du tajwid ».</li>';
+  $("h-tjweak").innerHTML=w.length?w.map(([k,c])=>{const d=TJ.R(k);return`<li><span><b>${d.fr}</b> · ${d.d}</span><span><span class="ar">${d.ar}</span> · ${c}×</span></li>`}).join(""):'<li class="muted">Rien pour l\'instant. Après une récitation, touche les règles mal appliquées dans « Vérification du tajwid ».</li>';
 }
 $("h-list").onclick=e=>{const b=e.target.closest(".x");if(!b)return;mastered.splice(+b.dataset.i,1);store.set("mastered",mastered);renderHifz()};
 $("h-weak").onclick=e=>{const b=e.target.closest("button[data-s]");if(!b)return;const s=+b.dataset.s,a=+b.dataset.a;
@@ -1307,7 +1352,7 @@ function playSegment(src,st,en,tok){
     if(audio.dataset.src!==src){audio.dataset.src=src;audio.src=src;audio.addEventListener("loadedmetadata",go,{once:true});audio.load()}else go();
   });
 }
-async function showNow(s,a){try{const ay=await getSurah(s);$("l-now").innerHTML=a?`${RIWAYA==="hafs"?TJ.analyse(ay[a-1],s,a).words.map(TJ.wordHTML).join(" "):esc(ay[a-1])} <span class="num">﴿${toAr(a)}﴾</span>`:`<span style="font-family:var(--f-head);font-size:20px">${NAMES[s-1]}</span>`}catch(e){}}
+async function showNow(s,a){try{const ay=await getSurah(s);$("l-now").innerHTML=a?`${TJ.analyse(ay[a-1],s,a).words.map(TJ.wordHTML).join(" ")} <span class="num">﴿${toAr(a)}﴾</span>`:`<span style="font-family:var(--f-head);font-size:20px">${NAMES[s-1]}</span>`}catch(e){}}
 $("l-play").onclick=async()=>{
   const tok=++L.token;L.playing=true;
   const s=+$("l-surah").value;const[f,t]=clampRange(s,$("l-from").value,$("l-to").value);$("l-from").value=f;$("l-to").value=t;store.set("l-s",s);
