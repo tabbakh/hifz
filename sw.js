@@ -1,5 +1,5 @@
 /* Service worker de Hifz : l'application et le texte du Coran restent disponibles hors connexion. */
-const VERSION = "hifz-v15";
+const VERSION = "hifz-v16";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png"];
 
 self.addEventListener("install", e => {

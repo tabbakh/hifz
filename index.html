@@ -211,7 +211,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
     <div class="row" style="margin-top:12px"><button class="btn" id="r-master">Marquer ce passage comme maîtrisé</button></div>
   </div>
   <div class="card" id="r-tjcard" hidden>
-    <h2>Vérification du tajwid</h2>
+    <div class="status" style="justify-content:space-between"><h2 style="margin:0">Vérification du tajwid</h2><button class="btn ghost" id="r-recdel" hidden>🗑 Supprimer mes enregistrements</button></div>
     <p class="muted">Pour chaque ayah, les règles présentes sont listées. Écoute ta récitation puis celle du récitateur, et touche une règle que tu n'as pas bien appliquée pour la noter « à revoir ».</p>
     <p class="muted" id="r-tjinfo" style="font-weight:600"></p>
     <div id="r-tjlist" style="display:flex;flex-direction:column;gap:10px"></div>
@@ -313,6 +313,8 @@ details summary{cursor:pointer;font-weight:600;color:var(--accent)}
     <label class="chk" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="set-awake"> Garder l'écran allumé tant que l'application est ouverte</label>
     <p class="muted" id="set-awake-info" style="margin:6px 0 0"></p>
     <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px">
+      <div class="row"><button class="btn ghost" id="set-recdel">🗑 Supprimer mes enregistrements de voix</button></div>
+      <p class="muted" id="set-recinfo" style="margin:0"></p>
       <div class="row"><button class="btn ghost" id="diag-run">Diagnostic du modèle Coran</button><button class="btn ghost" id="diag-copy" hidden>Copier le rapport</button></div>
       <p class="muted" id="diag-help" hidden>Pendant l'étape « Micro », récite à voix haute : <span style="font-family:var(--f-ar);font-size:20px">قُلْ هُوَ ٱللَّهُ أَحَدٌ ٱللَّهُ ٱلصَّمَدُ</span></p>
       <pre id="diag-out" hidden style="white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;margin:0;max-height:50vh;overflow:auto"></pre>
@@ -845,7 +847,7 @@ $("tabs").addEventListener("click",e=>{
   document.querySelectorAll("#tabs button").forEach(x=>x.classList.toggle("on",x===b));
   document.querySelectorAll("section.view").forEach(v=>v.classList.toggle("on",v.id==="v-"+b.dataset.v));
   if(b.dataset.v==="test")renderTestScope();
-  if(b.dataset.v==="hifz")renderHifz();
+  if(b.dataset.v==="hifz"){renderHifz();updateRecUI()}
   try{location.hash=b.dataset.v}catch(e){}
 });
 
@@ -865,10 +867,10 @@ const REC={mr:null,t0:0,lastT:0,idx:-1};
 function startRecording(){
   if(!$("r-recon").checked||!navigator.mediaDevices||!window.MediaRecorder)return;
   navigator.mediaDevices.getUserMedia({audio:true}).then(st=>{
-    const chunks=[],mr=new MediaRecorder(st),idx=R.recs.length;R.recs.push(null);
+    const chunks=[],mr=new MediaRecorder(st),recs=R.recs,idx=recs.length;recs.push(null);
     mr.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
     mr.onstop=async()=>{st.getTracks().forEach(t=>t.stop());
-      try{const buf=await new Blob(chunks,{type:mr.mimeType}).arrayBuffer();actx=actx||new(window.AudioContext||window.webkitAudioContext)();R.recs[idx]=await actx.decodeAudioData(buf)}catch(e){R.recs[idx]=false}};
+      try{const buf=await new Blob(chunks,{type:mr.mimeType}).arrayBuffer();actx=actx||new(window.AudioContext||window.webkitAudioContext)();recs[idx]=await actx.decodeAudioData(buf)}catch(e){recs[idx]=false}updateRecUI()};
     mr.start(250);Object.assign(REC,{mr,t0:performance.now(),lastT:0,idx});
   }).catch(()=>{});
 }
@@ -926,7 +928,7 @@ async function loadRecite(opts){
   $("r-sumtxt").innerHTML=`<b>${esc(NAMES[s-1])}</b> · ayah${f===t?" "+f:"s "+f+"–"+t} · ${RIW_NAME[RIWAYA]}`;
   $("r-text").innerHTML='<span class="muted" style="font-family:var(--f-ui);font-size:15px">Chargement du texte…</span>';
   $("r-result").hidden=true;$("r-tjcard").hidden=true;$("r-alert").hidden=true;if(!keepMic)$("r-live").textContent="";
-  R.tj={};R.ayT={};R.recs=[];
+  R.tj={};R.ayT={};R.recs=[];updateRecUI();
   let ay;try{ay=await getSurah(s)}catch(e){$("r-text").innerHTML='<span class="alert" style="font-family:var(--f-ui);font-size:14px">Impossible de charger le texte (connexion internet requise la première fois).</span>';return}
   R.words=[];R.ayahEnds=[];
   for(let a=f;a<=Math.min(t,ay.length);a++){
@@ -1123,6 +1125,23 @@ function finishRecite(){
   R.words.forEach((w,i)=>{if(w.state==="hid")w.state="ok";renderWord(i)});
   $("r-result").scrollIntoView({behavior:"smooth",block:"start"});
 }
+/* ---------------- Suppression des enregistrements de voix ---------------- */
+function recCount(){return Object.keys(R.ayT).length}
+function updateRecUI(){
+  const n=recCount(),busy=!!REC.mr;
+  $("r-recdel").hidden=!n&&!busy;
+  $("set-recinfo").textContent=busy?"Un enregistrement est en cours.":n?`${n} ayah${n>1?"s":""} enregistrée${n>1?"s":""} en mémoire. Ils ne sont jamais envoyés ni sauvegardés : ils disparaissent aussi quand tu fermes l'application ou changes de passage.`:"Aucun enregistrement de ta voix en mémoire.";
+}
+function clearRecordings(){
+  stopClips();stopRecording();
+  R.recs=[];R.ayT={};
+  updateRecUI();
+}
+$("r-recdel").onclick=()=>{clearRecordings();$("r-recdel").hidden=false;$("r-recdel").textContent="✓ Enregistrements supprimés";$("r-recdel").disabled=true;
+  document.querySelectorAll("#r-tjlist [data-own]").forEach(b=>b.disabled=true)};
+$("set-recdel").onclick=()=>{const n=recCount();clearRecordings();$("set-recinfo").textContent=n?`✓ ${n} enregistrement${n>1?"s":""} supprimé${n>1?"s":""}.`:"Il n'y avait aucun enregistrement à supprimer.";
+  document.querySelectorAll("#r-tjlist [data-own]").forEach(b=>b.disabled=true);$("r-recdel").hidden=true};
+
 function buildTajwidCard(all){
   const list=$("r-tjlist");list.innerHTML="";
   // ayahs réellement récitées (pas celles avant le point de départ)
@@ -1144,6 +1163,8 @@ function buildTajwidCard(all){
     b.textContent=`Voir les ${recited.length} ayahs récitées`;list.appendChild(b)}
   $("r-tjinfo").textContent=all||show.length===recited.length?"":withErr.size?`Ayahs où tu t'es trompé (${show.length} sur ${recited.length}).`:`Aucune erreur : voici les premières ayahs.`;
   $("r-tjcard").hidden=false;
+  const del=$("r-recdel");del.disabled=false;del.textContent="🗑 Supprimer mes enregistrements";updateRecUI();
+  if(!recCount())document.querySelectorAll("#r-tjlist [data-own]").forEach(b=>b.disabled=true);
 }
 $("r-tjlist").onclick=async e=>{
   const b=e.target.closest("button");if(!b)return;
